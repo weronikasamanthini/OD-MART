@@ -1,0 +1,10 @@
+{
+  "name": "Sahanya Cool House - POS & Barcode Billing",
+  "description": "Smart Barcode & Weighing Scale POS System for Sahanya Cool House (Main Street, Deniyaya) with Xprinter XP-80T thermal receipt printing, stock inventory management, and WhatsApp billing.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

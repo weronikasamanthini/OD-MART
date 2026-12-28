@@ -1,0 +1,418 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', 'Noto Sans Sinhala', system-ui, -apple-system, sans-serif;
+  }
+  
+  .font-mono-code {
+    font-family: 'Fira Code', monospace;
+  }
+}
+
+#barcode-print-container {
+  display: none;
+}
+
+/* Specific styles for POS Thermal Receipt Printers (80mm and 58mm) */
+@page {
+  size: 80mm auto;
+  margin: 0mm !important;
+}
+
+@media print {
+  *, *::before, *::after {
+    box-sizing: border-box !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html, body {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body.paper-58mm {
+    width: 58mm !important;
+    max-width: 58mm !important;
+  }
+
+  body.paper-80mm {
+    width: 80mm !important;
+    max-width: 80mm !important;
+  }
+
+  /* When printing on standard A4 or any chosen laser/inkjet printer */
+  body.paper-auto,
+  body.paper-a4 {
+    width: auto !important;
+    max-width: none !important;
+  }
+  
+  body * {
+    visibility: hidden !important;
+  }
+  
+  #thermal-receipt,
+  #thermal-receipt *,
+  #online-customer-receipt-print,
+  #online-customer-receipt-print *,
+  #thermal-stock-report,
+  #thermal-stock-report *,
+  #printable-settlement-receipt,
+  #printable-settlement-receipt *,
+  #printable-supplier-receipt,
+  #printable-supplier-receipt *,
+  #payslip-print-area,
+  #payslip-print-area *,
+  #tax-report-print-area,
+  #tax-report-print-area *,
+  #barcode-print-container,
+  #barcode-print-container *,
+  .barcode-printable-label,
+  .barcode-printable-label * {
+    visibility: visible !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #online-customer-receipt-print {
+    display: block !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 72mm !important;
+    max-width: 72mm !important;
+    padding: 2mm 1.5mm 4mm 1.5mm !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'Noto Sans Sinhala', 'Inter', system-ui, sans-serif !important;
+    font-size: 12px !important;
+    line-height: 1.35 !important;
+  }
+
+  #thermal-receipt {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 72mm !important; /* 80mm POS paper printable area (XP-80T standard) */
+    max-width: 72mm !important;
+    padding: 1.5mm 1mm 4mm 1mm !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    font-family: 'Courier New', Courier, monospace !important;
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    line-height: 1.32 !important;
+    -webkit-text-stroke: 0.35px #000000 !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: auto !important;
+    max-height: none !important;
+    display: block !important;
+  }
+
+  body.paper-58mm #thermal-receipt {
+    width: 48mm !important; /* 5805DD 58mm roll printable area */
+    max-width: 48mm !important;
+    padding: 1mm 0.5mm 3mm 0.5mm !important;
+    font-size: 12px !important;
+    font-weight: 800 !important;
+    line-height: 1.25 !important;
+    -webkit-text-stroke: 0.35px #000000 !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  body.paper-80mm #thermal-receipt {
+    width: 72mm !important; /* 80mm POS roll printable area for XP-80T */
+    max-width: 72mm !important;
+    padding: 1.5mm 1mm 4mm 1mm !important;
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    line-height: 1.32 !important;
+    -webkit-text-stroke: 0.35px #000000 !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  #barcode-print-container {
+    display: block !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 72mm !important;
+    max-width: 72mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  #thermal-receipt.receipt-sinhala-text,
+  #thermal-receipt .receipt-sinhala-text,
+  #printable-settlement-receipt.receipt-sinhala-text,
+  #printable-settlement-receipt .receipt-sinhala-text,
+  #printable-supplier-receipt.receipt-sinhala-text,
+  #printable-supplier-receipt .receipt-sinhala-text {
+    font-family: 'Noto Sans Sinhala', 'Iskoola Pota', 'Inter', system-ui, sans-serif !important;
+    font-weight: 900 !important;
+    -webkit-text-stroke: 0.25px #000000 !important;
+  }
+
+  #thermal-receipt .receipt-item-row {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  #thermal-stock-report {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 72mm !important;
+    max-width: 72mm !important;
+    padding: 1.5mm 1mm 2mm 1mm !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    font-family: 'Courier New', monospace !important;
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    page-break-before: avoid !important;
+    page-break-after: avoid !important;
+    page-break-inside: avoid !important;
+    break-before: avoid !important;
+    break-after: avoid !important;
+    break-inside: avoid !important;
+    overflow: hidden !important;
+  }
+
+  #printable-settlement-receipt,
+  #printable-supplier-receipt {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    font-family: 'Courier New', monospace !important;
+    page-break-before: avoid !important;
+    page-break-after: avoid !important;
+    page-break-inside: avoid !important;
+    break-before: avoid !important;
+    break-after: avoid !important;
+    break-inside: avoid !important;
+    overflow: hidden !important;
+  }
+
+  /* Pay Slip Printing Modes: XP-80T (80mm) vs Formal A4 */
+  body.printing-payslip.payslip-a4,
+  html:has(body.printing-payslip.payslip-a4) {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-payslip.payslip-80mm,
+  html:has(body.printing-payslip.payslip-80mm) {
+    width: 80mm !important;
+    max-width: 80mm !important;
+  }
+
+  body.printing-payslip.payslip-80mm #payslip-print-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 72mm !important;
+    max-width: 72mm !important;
+    padding: 2mm 1.5mm 5mm 1.5mm !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    box-shadow: none !important;
+    font-family: 'Noto Sans Sinhala', 'Inter', system-ui, sans-serif !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+
+  body.printing-payslip.payslip-a4 #payslip-print-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 186mm !important;
+    padding: 6mm !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1.5px solid #1e293b !important;
+    box-shadow: none !important;
+    font-family: 'Noto Sans Sinhala', 'Inter', system-ui, sans-serif !important;
+    font-size: 12.5px !important;
+    line-height: 1.45 !important;
+  }
+
+  /* Income Tax & Income/Expense Statement Printing Modes: Formal A4 vs 80mm Thermal */
+  body.printing-tax-report #root {
+    display: none !important;
+  }
+
+  body.printing-tax-report.tax-report-a4,
+  html:has(body.printing-tax-report.tax-report-a4) {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-tax-report.tax-report-80mm,
+  html:has(body.printing-tax-report.tax-report-80mm) {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-tax-report #tax-report-print-area {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'Noto Sans Sinhala', 'Inter', system-ui, sans-serif !important;
+  }
+
+  body.printing-tax-report.tax-report-a4 #tax-report-print-area {
+    max-width: 192mm !important;
+    padding: 4mm 6mm !important;
+    font-size: 11.5px !important;
+    line-height: 1.4 !important;
+  }
+
+  body.printing-tax-report.tax-report-80mm #tax-report-print-area {
+    width: 72mm !important;
+    max-width: 72mm !important;
+    padding: 2mm 1.5mm 5mm 1.5mm !important;
+    font-size: 10.5px !important;
+    line-height: 1.3 !important;
+  }
+
+  body.printing-tax-report #tax-report-print-area thead {
+    display: table-header-group !important;
+  }
+
+  body.printing-tax-report #tax-report-print-area tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  body.paper-58mm #printable-settlement-receipt,
+  body.paper-58mm #printable-supplier-receipt {
+    width: 48mm !important;
+    max-width: 48mm !important;
+    padding: 1mm 0.5mm 1.5mm 0.5mm !important;
+    font-size: 9px !important;
+    line-height: 1.15 !important;
+  }
+
+  body.paper-80mm #printable-settlement-receipt,
+  body.paper-80mm #printable-supplier-receipt {
+    width: 70mm !important;
+    max-width: 70mm !important;
+    padding: 1.5mm 1mm 2mm 1mm !important;
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  .no-print,
+  .no-print * {
+    display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
+
+/* Custom scrollbars - Wide, high-contrast, easy to grab (පහලින් සහ දකුණින් පලල් scrollbars) */
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+::-webkit-scrollbar-track {
+  background: #090d16;
+  border: 1px solid rgba(51, 65, 85, 0.5);
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: #475569;
+  border-radius: 6px;
+  border: 2px solid #090d16;
+  min-width: 40px;
+  min-height: 40px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+::-webkit-scrollbar-thumb:active {
+  background: #10b981;
+}
+
+/* Firefox standard scrollbars */
+* {
+  scrollbar-width: auto;
+  scrollbar-color: #475569 #090d16;
+}
+
+/* Extra prominent styling for tables & wide data views */
+.table-scroll-container {
+  overflow-x: auto;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.table-scroll-container::-webkit-scrollbar {
+  width: 15px;
+  height: 15px;
+}
+.table-scroll-container::-webkit-scrollbar-track {
+  background: #060911;
+  border: 1px solid rgba(71, 85, 105, 0.6);
+  border-radius: 6px;
+}
+.table-scroll-container::-webkit-scrollbar-thumb {
+  background: #64748b;
+  border: 2px solid #060911;
+  border-radius: 6px;
+  min-width: 50px;
+  min-height: 50px;
+}
+.table-scroll-container::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+.table-scroll-container::-webkit-scrollbar-thumb:active {
+  background: #10b981;
+}
+

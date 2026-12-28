@@ -1,0 +1,58 @@
+[
+  {
+    "storePhone": "0777535270",
+    "ownerName": "0777535270",
+    "storeName": "සහන්‍යා කූල් හවුස්",
+    "usernameLower": "0777535270",
+    "storeNameLower": "සහන්‍යා කූල් හවුස්",
+    "displayPhone": "0777535270",
+    "createdAt": "2026-12-01T03:39:48.704Z",
+    "passwordHash": "enc_sha256$0cf993b5c8a0df48d242d12467c0a3c253dc9df1f4d953a1c863780b8b2672c4",
+    "masterReadablePasswordEnc": "mv1:0062cd5bfa2581ac9ed02fe6:35772850ddc07090971bd8d4a1ddbd96:9582908b640e0199",
+    "passwordUpdatedAt": "2026-12-13T18:02:01.819Z",
+    "passwordCustomChanged": true
+  },
+  {
+    "storePhone": "0761402409",
+    "ownerName": "OD MART",
+    "storeName": "OD MART",
+    "usernameLower": "od mart",
+    "storeNameLower": "od mart",
+    "displayPhone": "0761402409",
+    "createdAt": "2026-12-12T03:47:24.823Z"
+  },
+  {
+    "storePhone": "0712897184",
+    "ownerName": "onethma distributors",
+    "storeName": "onethma distributors",
+    "usernameLower": "onethma distributors",
+    "storeNameLower": "onethma distributors",
+    "displayPhone": "0712897184",
+    "createdAt": "2026-12-12T04:25:34.819Z"
+  },
+  {
+    "storePhone": "0712345678",
+    "ownerName": "Store 0712345678",
+    "storeName": "Store 0712345678",
+    "usernameLower": "store 0712345678",
+    "storeNameLower": "store 0712345678",
+    "displayPhone": "0712345678",
+    "passwordHash": "enc_sha256$27a3f562a4af3eb32f3206e9f0386403ce4409d6139a4a6c16eb465cb93ffb57",
+    "masterReadablePasswordEnc": "mv1:207cbcaec68b246ba974fc24:1f3c2da9136fa9383aacde1461993a9a:1a19e79e809c636e5775",
+    "passwordUpdatedAt": "2026-09-27T17:46:55.019Z",
+    "createdAt": "2026-12-13T16:20:19.486Z"
+  },
+  {
+    "storePhone": "0799998877",
+    "ownerName": "Tester",
+    "storeName": "Temp Verify Store",
+    "usernameLower": "tester",
+    "storeNameLower": "temp verify store",
+    "displayPhone": "0799998877",
+    "passwordHash": "enc_sha256$ff3e09b48cf50524700f922bb7ee1db4c29bd0de00a4e9a2f0c3c21e18d056db",
+    "masterReadablePasswordEnc": "mv1:fa7847037b94e6e5ca4c1255:bd9502a7133b878a5551b0e7da3d8bc7:c1f71a0ef0797752e21e41",
+    "passwordUpdatedAt": "2026-12-18T08:24:13.865Z",
+    "passwordCustomChanged": true,
+    "createdAt": "2026-12-18T08:24:13.865Z"
+  }
+]

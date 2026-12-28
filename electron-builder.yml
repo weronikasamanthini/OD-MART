@@ -1,0 +1,46 @@
+appId: com.odmart.pos.offline
+productName: OD MART POS Offline
+copyright: Copyright © 2026 OD MART
+
+directories:
+  output: release-offline
+  buildResources: public
+
+files:
+  - dist-offline/**/*
+  - electron/**/*
+  - public/pwa-512x512.png
+  - public/favicon.ico
+  - package.json
+
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: public/pwa-512x512.png
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: OD MART POS Offline
+
+portable:
+  artifactName: "${productName}-Portable-${version}-${arch}.${ext}"
+
+mac:
+  target: dmg
+  icon: public/pwa-512x512.png
+
+linux:
+  target: AppImage
+  icon: public/pwa-512x512.png

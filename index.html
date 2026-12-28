@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>OD MART</title>
+    <meta name="description" content="OD MART Developer Master POS System with Smart Barcode & Weighing Scale Billing, Xprinter XP-80T thermal receipt printing, multi-store directory, stock inventory management, and Online Store." />
+    <meta property="og:title" content="OD MART" />
+    <meta property="og:description" content="OD MART Developer Master POS System with Smart Barcode & Weighing Scale Billing, Xprinter XP-80T thermal receipt printing, multi-store directory, stock inventory management, and Online Store." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#059669" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="OD MART" />
+    <link rel="icon" type="image/jpeg" href="/assets/aistudio/image_10ea051__1__2926d5ad.jpg" />
+    <link rel="alternate icon" type="image/png" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=Noto+Sans+Sinhala:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var p = (window.location.pathname || '').toLowerCase();
+          var s = (window.location.search || '').toLowerCase();
+          var h = (window.location.hash || '').toLowerCase();
+          var links = document.querySelectorAll('link[rel="manifest"]');
+          if (
+            p === '/online-store' ||
+            p.indexOf('/online-store/') === 0 ||
+            s.indexOf('onlinestore=1') !== -1 ||
+            s.indexOf('onlinestore=true') !== -1 ||
+            s.indexOf('online=1') !== -1 ||
+            h.indexOf('online-store') !== -1
+          ) {
+            document.title = 'Online Store - භාණ්ඩ මිලදී ගන්න';
+            for (var i = 0; i < links.length; i++) {
+              links[i].setAttribute('href', '/online-manifest.webmanifest');
+            }
+          } else {
+            var sp = new URLSearchParams(window.location.search);
+            var storeParam = (sp.get('store') || '').replace(/[^0-9]/g, '');
+            var storeNameParam = (sp.get('storeName') || '').trim();
+            if (storeParam) {
+              if (storeNameParam) document.title = storeNameParam;
+              for (var j = 0; j < links.length; j++) {
+                links[j].setAttribute('href', '/api/pwa/manifest.webmanifest?store=' + encodeURIComponent(storeParam));
+              }
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-900 text-slate-100 font-sans antialiased selection:bg-emerald-500 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
