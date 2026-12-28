@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { isOfflineStandaloneMode } from '../utils/offlineMode';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -26,6 +27,7 @@ export function usePWAInstall() {
   const [isInstalled, setIsInstalled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return (
+      isOfflineStandaloneMode() ||
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true
     );
@@ -40,6 +42,7 @@ export function usePWAInstall() {
     const syncPrompt = () => {
       setCanInstallPrompt(Boolean(deferredPromptGlobal));
       const standaloneNow =
+        isOfflineStandaloneMode() ||
         window.matchMedia('(display-mode: standalone)').matches ||
         (window.navigator as unknown as { standalone?: boolean }).standalone === true;
       setIsInstalled(standaloneNow);

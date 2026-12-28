@@ -23,18 +23,34 @@ jobs:
       - name: Install Electron & electron-builder
         run: npm install --no-save --legacy-peer-deps electron electron-builder
 
-      - name: Set Electron main entry temporarily
-        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.main='electron/main.cjs';p.version='2.9.22';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
+      - name: Set Electron metadata temporarily
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.main='electron/main.cjs';p.version='2.9.22';p.description='OD MART POS Offline Desktop App';p.author='OD MART';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
 
-      - name: Build Windows Installer (.exe) & Portable (.exe)
+      - name: Build Windows Setup Installer (.exe) & Portable (.exe)
         run: npx electron-builder --win --x64 --config electron-builder.yml --publish never
 
-      - name: Upload Windows EXE artifacts
+      - name: Verify both Windows EXE installers exist
+        shell: pwsh
+        run: |
+          Write-Host "=== release-offline contents ==="
+          Get-ChildItem -Path release-offline | Select-Object Name, Length
+          $setup = Get-ChildItem -Path release-offline -Filter "OD-MART-POS-Offline-SETUP-*.exe" -ErrorAction SilentlyContinue
+          $portable = Get-ChildItem -Path release-offline -Filter "OD-MART-POS-Offline-PORTABLE-*.exe" -ErrorAction SilentlyContinue
+          if (-not $setup) { throw "SETUP installer .exe was not generated!" }
+          if (-not $portable) { throw "PORTABLE .exe was not generated!" }
+
+      - name: Upload Windows SETUP Installer (.exe)
         uses: actions/upload-artifact@v4
         with:
-          name: OD-MART-POS-Offline-Windows-EXE
-          path: |
-            release-offline/*.exe
+          name: OD-MART-POS-Offline-Windows-SETUP-EXE
+          path: release-offline/OD-MART-POS-Offline-SETUP-*.exe
+          if-no-files-found: error
+
+      - name: Upload Windows PORTABLE App (.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: OD-MART-POS-Offline-Windows-PORTABLE-EXE
+          path: release-offline/OD-MART-POS-Offline-PORTABLE-*.exe
           if-no-files-found: error
 
   build-android-apk:
@@ -78,10 +94,11 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.22.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: OD-MART-POS-Offline-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.22.apk
           if-no-files-found: error

@@ -24,18 +24,25 @@ win:
       arch:
         - x64
   icon: public/pwa-512x512.png
-  artifactName: "${productName}-${version}-${arch}.${ext}"
+  requestedExecutionLevel: asInvoker
 
 nsis:
   oneClick: false
   perMachine: false
+  allowElevation: true
   allowToChangeInstallationDirectory: true
-  createDesktopShortcut: true
+  createDesktopShortcut: always
   createStartMenuShortcut: true
   shortcutName: OD MART POS Offline
+  uninstallDisplayName: OD MART POS Offline
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerIcon: public/pwa-512x512.png
+  uninstallerIcon: public/pwa-512x512.png
+  artifactName: "OD-MART-POS-Offline-SETUP-${version}.${ext}"
 
 portable:
-  artifactName: "${productName}-Portable-${version}-${arch}.${ext}"
+  artifactName: "OD-MART-POS-Offline-PORTABLE-${version}.${ext}"
 
 mac:
   target: dmg
