@@ -13,24 +13,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build 100% Offline web bundle
         run: npm run build:offline
 
       - name: Install Electron & electron-builder
-        run: npm install --no-save electron electron-builder
+        run: npm install --no-save --legacy-peer-deps electron electron-builder
 
       - name: Set Electron main entry temporarily
-        shell: pwsh
-        run: |
-          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
-          $pkg | Add-Member -NotePropertyName main -NotePropertyValue "electron/main.cjs" -Force
-          $pkg | Add-Member -NotePropertyName version -NotePropertyValue "2.9.22" -Force
-          $pkg | ConvertTo-Json -Depth 10 | Set-Content package.json -Encoding utf8
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.main='electron/main.cjs';p.version='2.9.22';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
 
       - name: Build Windows Installer (.exe) & Portable (.exe)
         run: npx electron-builder --win --x64 --config electron-builder.yml --publish never
@@ -52,7 +46,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - uses: actions/setup-java@v4
         with:
@@ -60,14 +53,14 @@ jobs:
           java-version: 21
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build 100% Offline web bundle
         run: npm run build:offline
 
       - name: Install Capacitor & create Android project
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           if [ ! -d "android" ]; then
             npx cap add android
           fi
