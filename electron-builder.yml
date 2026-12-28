@@ -4,7 +4,6 @@ copyright: Copyright © 2026 OD MART
 
 directories:
   output: release-offline
-  buildResources: public
 
 files:
   - dist-offline/**/*
@@ -24,21 +23,17 @@ win:
       arch:
         - x64
   icon: public/pwa-512x512.png
-  requestedExecutionLevel: asInvoker
 
 nsis:
   oneClick: false
   perMachine: false
-  allowElevation: true
   allowToChangeInstallationDirectory: true
-  createDesktopShortcut: always
+  createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: OD MART POS Offline
   uninstallDisplayName: OD MART POS Offline
   runAfterFinish: true
   deleteAppDataOnUninstall: false
-  installerIcon: public/pwa-512x512.png
-  uninstallerIcon: public/pwa-512x512.png
   artifactName: "OD-MART-POS-Offline-SETUP-${version}.${ext}"
 
 portable:

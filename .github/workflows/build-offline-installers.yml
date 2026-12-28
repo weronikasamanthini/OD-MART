@@ -24,10 +24,12 @@ jobs:
         run: npm install --no-save --legacy-peer-deps electron electron-builder
 
       - name: Set Electron metadata temporarily
-        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.main='electron/main.cjs';p.version='2.9.22';p.description='OD MART POS Offline Desktop App';p.author='OD MART';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));const ev=JSON.parse(fs.readFileSync('node_modules/electron/package.json','utf8')).version;p.main='electron/main.cjs';p.version='2.9.22';p.description='OD MART POS Offline Desktop App';p.author='OD MART';p.devDependencies=Object.assign({},p.devDependencies,{electron:ev});fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('Electron version:',ev);"
 
       - name: Build Windows Setup Installer (.exe) & Portable (.exe)
-        run: npx electron-builder --win --x64 --config electron-builder.yml --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win nsis portable --x64 --config electron-builder.yml --publish never
 
       - name: Verify both Windows EXE installers exist
         shell: pwsh
