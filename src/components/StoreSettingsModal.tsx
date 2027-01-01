@@ -14,6 +14,7 @@ import {
   SHARED_STORE_PHONE,
 } from '../utils/storage';
 import { toggleStoreOnlineStoreOnServer, syncWithServer } from '../utils/syncService';
+import { isOfflineStandaloneMode } from '../utils/offlineMode';
 import {
   setStoreLoginUsername,
   setStorePassword,
@@ -839,22 +840,24 @@ export const StoreSettingsModal: React.FC<StoreSettingsModalProps> = ({
                 </div>
               )}
 
-              {/* Online Store Opt-In Toggle */}
-              <div className="sm:col-span-2 pt-2 border-t border-slate-800/80">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    id="enable-online-store-checkbox"
-                    checked={formData.enableOnlineStore !== false}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, enableOnlineStore: e.target.checked }))}
-                    className="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-emerald-500"
-                  />
-                  <ShoppingBag className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="text-xs text-emerald-200 font-semibold">
-                    Online Store හි අපගේ භාණ්ඩ විකිණීම සඳහා පෙන්වන්න (Publish Stock to Online Store)
-                  </span>
-                </label>
-              </div>
+              {/* Online Store Opt-In Toggle (hidden in offline standalone apps) */}
+              {!isOfflineStandaloneMode() && (
+                <div className="sm:col-span-2 pt-2 border-t border-slate-800/80">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      id="enable-online-store-checkbox"
+                      checked={formData.enableOnlineStore !== false}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, enableOnlineStore: e.target.checked }))}
+                      className="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700 focus:ring-emerald-500"
+                    />
+                    <ShoppingBag className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="text-xs text-emerald-200 font-semibold">
+                      Online Store හි අපගේ භාණ්ඩ විකිණීම සඳහා පෙන්වන්න (Publish Stock to Online Store)
+                    </span>
+                  </label>
+                </div>
+              )}
 
               {/* Auto-Lock Toggle on Exit */}
               <div className="sm:col-span-2 pt-2 border-t border-slate-800/80">

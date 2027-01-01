@@ -6,6 +6,8 @@ import { getSriLankaDateTime, normalizeDateOnly, getActiveStorePhone, isMasterSt
 import { pushBackHandler, removeBackHandler } from '../utils/backNavigation';
 import { PWAInstallButton } from './PWAInstallButton';
 import { StoreBrandLogo } from './StoreBrandLogo';
+import { OfflinePatchModal } from './OfflinePatchModal';
+import { isOfflineStandaloneMode } from '../utils/offlineMode';
 import {
   Menu,
   X,
@@ -29,6 +31,7 @@ import {
   FileSpreadsheet,
   Briefcase,
   Bike,
+  PackagePlus,
 } from 'lucide-react';
 
 interface BottomMenuProps {
@@ -92,6 +95,8 @@ export const BottomMenu: React.FC<BottomMenuProps> = ({
   onBackToPos,
 }) => {
   const [internalIsOpen, setInternalIsOpen] = useState(false);
+  const [isPatchModalOpen, setIsPatchModalOpen] = useState(false);
+  const isOfflineStandalone = isOfflineStandaloneMode();
   const isControlled = typeof controlledIsOpen === 'boolean';
   const isOpen = isControlled ? controlledIsOpen : internalIsOpen;
   const setIsOpen = (open: boolean) => {
@@ -543,6 +548,31 @@ export const BottomMenu: React.FC<BottomMenuProps> = ({
               </button>
             )}
 
+            {/* 13b. Lightweight Offline Patch Update (Offline PC EXE & Android APK only) */}
+            {isOfflineStandalone && (
+              <button
+                id="menu-btn-offline-patch-update"
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  setIsPatchModalOpen(true);
+                }}
+                className="group flex flex-col items-center justify-start gap-1.5 p-2 rounded-2xl hover:bg-slate-800/70 transition-all cursor-pointer active:scale-95"
+                title={
+                  language === 'si'
+                    ? 'කුඩා Patch ZIP file එකෙන් App එක update කරන්න (~1–2 MB)'
+                    : 'Update app using a small Patch ZIP (~1–2 MB)'
+                }
+              >
+                <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-cyan-700 border border-white/20 shadow-lg flex items-center justify-center text-white group-hover:scale-105 transition-transform">
+                  <PackagePlus className="w-6 h-6 sm:w-7 sm:h-7" />
+                </div>
+                <span className="text-[11px] font-bold text-slate-100 text-center leading-tight line-clamp-2">
+                  {language === 'si' ? 'Patch Update' : 'Patch Update'}
+                </span>
+              </button>
+            )}
+
             {/* 14. Edit Store Registration & Profile Info */}
             {onOpenSettings && (
               <button
@@ -666,6 +696,13 @@ export const BottomMenu: React.FC<BottomMenuProps> = ({
           <span className="w-2 h-2 rounded-full bg-amber-300 ring-1 ring-red-800 animate-pulse" />
         )}
       </button>
+
+      {isOfflineStandalone && (
+        <OfflinePatchModal
+          isOpen={isPatchModalOpen}
+          onClose={() => setIsPatchModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

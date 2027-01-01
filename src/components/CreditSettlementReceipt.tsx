@@ -12,6 +12,7 @@ import {
   Receipt,
 } from 'lucide-react';
 import {
+  NativeBluetoothDevice,
   printSettlementViaWebBluetooth5805DD,
   sanitizeToEnglish,
 } from '../utils/bluetoothPrinter';
@@ -43,6 +44,8 @@ export const CreditSettlementReceipt: React.FC<CreditSettlementReceiptProps> = (
     text: string;
     type: 'success' | 'error' | 'info';
   } | null>(null);
+  const [nativePrinters, setNativePrinters] = useState<NativeBluetoothDevice[]>([]);
+  const [showNativePicker, setShowNativePicker] = useState(false);
 
   const receiptRef = useRef<HTMLDivElement>(null);
 
@@ -97,19 +100,28 @@ export const CreditSettlementReceipt: React.FC<CreditSettlementReceiptProps> = (
   };
 
   // Handle direct Bluetooth print to 5805DD
-  const handleBluetoothPrint = async () => {
+  const handleBluetoothPrint = async (nativeAddressOverride?: string) => {
     if (isBluetoothPrinting) return;
     setIsBluetoothPrinting(true);
+    setShowNativePicker(false);
     setBluetoothStatus({
-      text: isSi ? 'බ්ලූටූත් 5805DD මුද්‍රණ යන්ත්‍රය සොයමින් පවතී...' : 'Searching for Bluetooth 5805DD printer...',
+      text: isSi ? 'බ්ලූටූත් DD5805 මුද්‍රණ යන්ත්‍රය සොයමින් පවතී...' : 'Searching for Bluetooth DD5805 printer...',
       type: 'info',
     });
 
     try {
-      const result = await printSettlementViaWebBluetooth5805DD(settlement, store);
+      const result = await printSettlementViaWebBluetooth5805DD(
+        settlement,
+        store,
+        nativeAddressOverride
+      );
       if (result.success) {
         setBluetoothStatus({ text: result.message, type: 'success' });
       } else {
+        if (result.needsDeviceSelection && result.pairedDevices && result.pairedDevices.length > 0) {
+          setNativePrinters(result.pairedDevices);
+          setShowNativePicker(true);
+        }
         setBluetoothStatus({ text: result.message, type: 'error' });
       }
     } catch (err: any) {
@@ -241,7 +253,7 @@ export const CreditSettlementReceipt: React.FC<CreditSettlementReceiptProps> = (
 
           <button
             type="button"
-            onClick={handleBluetoothPrint}
+            onClick={() => handleBluetoothPrint()}
             disabled={isBluetoothPrinting}
             className="flex-1 min-w-[100px] bg-indigo-600 hover:bg-indigo-500 text-white text-[10.5px] font-bold px-2 py-1.5 rounded-lg flex items-center justify-center gap-1 transition-all shadow-sm cursor-pointer"
           >
@@ -281,6 +293,32 @@ export const CreditSettlementReceipt: React.FC<CreditSettlementReceiptProps> = (
             }`}
           >
             {bluetoothStatus.text}
+          </div>
+        )}
+
+        {showNativePicker && nativePrinters.length > 0 && (
+          <div className="px-2.5 py-2 bg-slate-950 border-b border-sky-500/40 flex flex-col gap-1 no-print">
+            <div className="flex items-center justify-between text-[10.5px] font-bold text-sky-300">
+              <span>{isSi ? 'Pair කළ Printer එක තෝරන්න:' : 'Select paired printer:'}</span>
+              <button
+                type="button"
+                onClick={() => setShowNativePicker(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            {nativePrinters.map((dev) => (
+              <button
+                key={dev.address}
+                type="button"
+                onClick={() => handleBluetoothPrint(dev.address)}
+                className="w-full text-left px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-sky-950 border border-slate-700 hover:border-sky-500/50 text-[10.5px] text-slate-100 flex items-center justify-between cursor-pointer"
+              >
+                <span className="truncate font-semibold">{dev.name}</span>
+                <span className="text-[9px] font-mono text-slate-400 ml-2 shrink-0">{dev.address}</span>
+              </button>
+            ))}
           </div>
         )}
 

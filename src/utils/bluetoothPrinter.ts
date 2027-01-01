@@ -1028,6 +1028,181 @@ async function sendBytesToBluetoothDevice(
   return true;
 }
 
+export interface NativeBluetoothDevice {
+  name: string;
+  address: string;
+  isPrinterLikely?: boolean;
+}
+
+interface ODMartNativeBluetoothBridge {
+  isAvailable: () => boolean;
+  isBluetoothEnabled?: () => boolean;
+  hasPermission?: () => boolean;
+  requestPermission?: () => void;
+  getPairedDevices: () => string;
+  printBase64: (address: string, base64Data: string) => string;
+}
+
+const NATIVE_BT_ADDR_KEY = 'odmart_bt_native_printer_addr_v1';
+const NATIVE_BT_NAME_KEY = 'odmart_bt_native_printer_name_v1';
+
+function getNativeBluetoothBridge(): ODMartNativeBluetoothBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as any).ODMartNativeBluetooth;
+  if (!bridge || typeof bridge.getPairedDevices !== 'function' || typeof bridge.printBase64 !== 'function') {
+    return null;
+  }
+  return bridge as ODMartNativeBluetoothBridge;
+}
+
+export function isNativeAndroidBluetoothAvailable(): boolean {
+  const bridge = getNativeBluetoothBridge();
+  if (!bridge) return false;
+  try {
+    return typeof bridge.isAvailable === 'function' ? bridge.isAvailable() : true;
+  } catch {
+    return false;
+  }
+}
+
+export function isNativeBluetoothEnabled(): boolean {
+  const bridge = getNativeBluetoothBridge();
+  if (!bridge || typeof bridge.isBluetoothEnabled !== 'function') return true;
+  try {
+    return bridge.isBluetoothEnabled();
+  } catch {
+    return false;
+  }
+}
+
+export function hasNativeBluetoothPermission(): boolean {
+  const bridge = getNativeBluetoothBridge();
+  if (!bridge || typeof bridge.hasPermission !== 'function') return true;
+  try {
+    return bridge.hasPermission();
+  } catch {
+    return false;
+  }
+}
+
+export function requestNativeBluetoothPermission(): void {
+  const bridge = getNativeBluetoothBridge();
+  if (!bridge || typeof bridge.requestPermission !== 'function') return;
+  try {
+    bridge.requestPermission();
+  } catch {}
+}
+
+export function getSavedNativePrinterAddress(): string {
+  try {
+    return localStorage.getItem(NATIVE_BT_ADDR_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function getSavedNativePrinterName(): string {
+  try {
+    return localStorage.getItem(NATIVE_BT_NAME_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setSavedNativePrinter(address: string, name?: string): void {
+  try {
+    if (address) {
+      localStorage.setItem(NATIVE_BT_ADDR_KEY, address);
+      if (name) localStorage.setItem(NATIVE_BT_NAME_KEY, name);
+    } else {
+      localStorage.removeItem(NATIVE_BT_ADDR_KEY);
+      localStorage.removeItem(NATIVE_BT_NAME_KEY);
+    }
+  } catch {}
+}
+
+export function getNativePairedBluetoothPrinters(): NativeBluetoothDevice[] {
+  const bridge = getNativeBluetoothBridge();
+  if (!bridge) return [];
+  try {
+    const raw = bridge.getPairedDevices();
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((d) => d && typeof d.address === 'string' && d.address.trim().length > 0)
+      .map((d) => ({
+        name: String(d.name || d.address).trim(),
+        address: String(d.address).trim(),
+        isPrinterLikely: Boolean(d.isPrinterLikely),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    const slice = bytes.subarray(i, i + chunk);
+    binary += String.fromCharCode.apply(null, Array.from(slice));
+  }
+  return btoa(binary);
+}
+
+export function printBytesViaNativeAndroidBluetooth(
+  address: string,
+  escPosBytes: Uint8Array
+): { success: boolean; errorCode: string; deviceName?: string } {
+  const bridge = getNativeBluetoothBridge();
+  if (!bridge) {
+    return { success: false, errorCode: 'NO_BRIDGE' };
+  }
+  try {
+    const base64 = uint8ArrayToBase64(escPosBytes);
+    const rawResult = bridge.printBase64(address, base64);
+    const parsed = rawResult ? JSON.parse(rawResult) : { success: false, message: 'EMPTY_RESPONSE' };
+    if (parsed.success) {
+      return { success: true, errorCode: '', deviceName: parsed.message || address };
+    }
+    return { success: false, errorCode: String(parsed.message || 'CONNECT_FAILED') };
+  } catch (err: any) {
+    return { success: false, errorCode: err?.message || 'PRINT_ERROR' };
+  }
+}
+
+function formatNativeBtError(errorCode: string, language: 'si' | 'en'): string {
+  if (errorCode === 'NO_PERMISSION') {
+    return language === 'si'
+      ? 'Bluetooth අවසරය (Nearby Devices) ලබා දී නැවත උත්සාහ කරන්න.'
+      : 'Please grant Bluetooth (Nearby Devices) permission and try again.';
+  }
+  if (errorCode === 'BT_DISABLED') {
+    return language === 'si'
+      ? 'කරුණාකර Phone එකේ Bluetooth ON කරන්න.'
+      : 'Please turn ON Bluetooth on your phone.';
+  }
+  return language === 'si'
+    ? `DD5805 සම්බන්ධ වීමට නොහැකි විය (${errorCode}). Printer එක ON කර Phone Bluetooth Settings වල Pair කර තිබේදැයි පරීක්ෂා කරන්න.`
+    : `Could not connect to DD5805 (${errorCode}). Make sure the printer is ON and paired in phone Bluetooth Settings.`;
+}
+
+function resolveAutoNativePrinter(devices: NativeBluetoothDevice[]): NativeBluetoothDevice | null {
+  if (!devices.length) return null;
+  const savedAddr = getSavedNativePrinterAddress();
+  if (savedAddr) {
+    const matched = devices.find((d) => d.address.toUpperCase() === savedAddr.toUpperCase());
+    if (matched) return matched;
+  }
+  const ddMatch = devices.find((d) => /5805|dd58/i.test(d.name));
+  if (ddMatch) return ddMatch;
+  const likelyPrinters = devices.filter((d) => d.isPrinterLikely);
+  if (likelyPrinters.length === 1) return likelyPrinters[0];
+  if (devices.length === 1) return devices[0];
+  return null;
+}
+
 /**
  * Silently prints to an already-paired Bluetooth printer (phone or PC) without picker dialogs.
  */
@@ -1038,6 +1213,17 @@ export async function printViaCachedBluetooth5805DDSilent(
   modeOverride?: BluetoothRasterMode
 ): Promise<boolean> {
   try {
+    if (isNativeAndroidBluetoothAvailable()) {
+      const savedAddr = getSavedNativePrinterAddress();
+      if (!savedAddr || !hasNativeBluetoothPermission() || !isNativeBluetoothEnabled()) {
+        return false;
+      }
+      const activeMode = modeOverride || getBluetoothRasterMode();
+      const escPosBytes = await build5805DDRasterEscPosBytes(bill, storeSettings, language, activeMode);
+      const res = printBytesViaNativeAndroidBluetooth(savedAddr, escPosBytes);
+      return res.success;
+    }
+
     let device = cachedBluetoothPrinterDevice;
     if (!device && typeof navigator !== 'undefined' && (navigator as any).bluetooth?.getDevices) {
       const devices = await (navigator as any).bluetooth.getDevices();
@@ -1054,21 +1240,107 @@ export async function printViaCachedBluetooth5805DDSilent(
 }
 
 /**
- * Print directly to Bluetooth 5805DD printer using Web Bluetooth API
- * Renders Sinhala / English bill + Online Order QR code as crisp 384px ESC/POS bitmap graphics.
+ * Print directly to Bluetooth 5805DD printer using Native Android Classic SPP (Offline APK)
+ * or Web Bluetooth API (Chrome browser).
+ * Renders Sinhala / English bill (+ Online Order QR code when online) as crisp 384px ESC/POS bitmap graphics.
  */
 export async function printViaWebBluetooth5805DD(
   bill: Bill,
   storeSettings: StoreSettings,
   language: 'si' | 'en' = 'si',
-  modeOverride?: BluetoothRasterMode
-): Promise<{ success: boolean; message: string; isWebBluetoothAvailable: boolean }> {
+  modeOverride?: BluetoothRasterMode,
+  nativeAddressOverride?: string
+): Promise<{
+  success: boolean;
+  message: string;
+  isWebBluetoothAvailable: boolean;
+  needsDeviceSelection?: boolean;
+  pairedDevices?: NativeBluetoothDevice[];
+}> {
+  // 1. Offline Android APK Classic Bluetooth SPP bridge (works directly with DD5805 / 5805DD)
+  if (isNativeAndroidBluetoothAvailable()) {
+    if (!hasNativeBluetoothPermission()) {
+      requestNativeBluetoothPermission();
+      return {
+        success: false,
+        message: formatNativeBtError('NO_PERMISSION', language),
+        isWebBluetoothAvailable: true,
+      };
+    }
+    if (!isNativeBluetoothEnabled()) {
+      return {
+        success: false,
+        message: formatNativeBtError('BT_DISABLED', language),
+        isWebBluetoothAvailable: true,
+      };
+    }
+
+    const pairedDevices = getNativePairedBluetoothPrinters();
+    if (pairedDevices.length === 0) {
+      return {
+        success: false,
+        message:
+          language === 'si'
+            ? 'Pair කළ Bluetooth Printer එකක් හමු නොවීය. කරුණාකර Phone Bluetooth Settings වෙත ගොස් DD5805 Printer එක Pair කර නැවත උත්සාහ කරන්න (PIN: 0000 හෝ 1234).'
+            : 'No paired Bluetooth printer found. Please pair DD5805 in phone Bluetooth Settings first (PIN: 0000 or 1234).',
+        isWebBluetoothAvailable: true,
+      };
+    }
+
+    const chosenDevice = nativeAddressOverride
+      ? pairedDevices.find((d) => d.address.toUpperCase() === nativeAddressOverride.toUpperCase()) || {
+          name: nativeAddressOverride,
+          address: nativeAddressOverride,
+        }
+      : resolveAutoNativePrinter(pairedDevices);
+
+    if (!chosenDevice) {
+      return {
+        success: false,
+        message:
+          language === 'si'
+            ? 'කරුණාකර ඔබගේ DD5805 Bluetooth Printer එක ලැයිස්තුවෙන් තෝරන්න.'
+            : 'Please select your DD5805 Bluetooth printer from the list.',
+        isWebBluetoothAvailable: true,
+        needsDeviceSelection: true,
+        pairedDevices,
+      };
+    }
+
+    const activeMode = modeOverride || getBluetoothRasterMode();
+    const escPosBytes = await build5805DDRasterEscPosBytes(bill, storeSettings, language, activeMode);
+    const nativeRes = printBytesViaNativeAndroidBluetooth(chosenDevice.address, escPosBytes);
+    if (!nativeRes.success) {
+      return {
+        success: false,
+        message: formatNativeBtError(nativeRes.errorCode, language),
+        isWebBluetoothAvailable: true,
+        needsDeviceSelection: true,
+        pairedDevices,
+      };
+    }
+
+    setSavedNativePrinter(chosenDevice.address, nativeRes.deviceName || chosenDevice.name);
+    const modeLabel = activeMode === 'esc_star' ? 'ESC*' : 'GS v0';
+    return {
+      success: true,
+      message:
+        language === 'si'
+          ? `✅ ${nativeRes.deviceName || chosenDevice.name} (${modeLabel}) මඟින් බිල්පත සාර්ථකව මුද්‍රණය විය!`
+          : `✅ Bill printed on ${nativeRes.deviceName || chosenDevice.name} (${modeLabel})!`,
+      isWebBluetoothAvailable: true,
+    };
+  }
+
   const isWebBluetoothAvailable = typeof navigator !== 'undefined' && 'bluetooth' in navigator;
 
   if (!isWebBluetoothAvailable) {
     return {
       success: false,
-      message: 'Web Bluetooth පහසුකම ඔබගේ බ්‍රවුසරයේ සක්‍රිය නැත. කරුණාකර Google Chrome භාවිතා කරන්න හෝ සාමාන්‍ය Print බොත්තම ඔබන්න.',
+      message:
+        language === 'si'
+          ? 'මෙම Offline App version එකේ DD5805 Bluetooth සම්බන්ධතාව සක්‍රීය කිරීමට නවතම v2.9.24 APK එක install කරන්න (හෝ Google Chrome මඟින් භාවිතා කරන්න).'
+          : 'To connect DD5805 Bluetooth directly in the offline app, please install the updated v2.9.24 APK (or use Google Chrome).',
       isWebBluetoothAvailable: false,
     };
   }
@@ -1298,12 +1570,78 @@ export function build5805DDSettlementEscPosBytes(
  */
 export async function printSettlementViaWebBluetooth5805DD(
   settlement: CreditSettlement,
-  storeSettings: StoreSettings
-): Promise<{ success: boolean; message: string; isWebBluetoothAvailable: boolean }> {
+  storeSettings: StoreSettings,
+  nativeAddressOverride?: string
+): Promise<{
+  success: boolean;
+  message: string;
+  isWebBluetoothAvailable: boolean;
+  needsDeviceSelection?: boolean;
+  pairedDevices?: NativeBluetoothDevice[];
+}> {
+  if (isNativeAndroidBluetoothAvailable()) {
+    if (!hasNativeBluetoothPermission()) {
+      requestNativeBluetoothPermission();
+      return {
+        success: false,
+        message: formatNativeBtError('NO_PERMISSION', 'si'),
+        isWebBluetoothAvailable: true,
+      };
+    }
+    if (!isNativeBluetoothEnabled()) {
+      return {
+        success: false,
+        message: formatNativeBtError('BT_DISABLED', 'si'),
+        isWebBluetoothAvailable: true,
+      };
+    }
+    const pairedDevices = getNativePairedBluetoothPrinters();
+    if (pairedDevices.length === 0) {
+      return {
+        success: false,
+        message:
+          'Pair කළ Bluetooth Printer එකක් හමු නොවීය. Phone Bluetooth Settings වල DD5805 Printer එක Pair කර නැවත උත්සාහ කරන්න.',
+        isWebBluetoothAvailable: true,
+      };
+    }
+    const chosenDevice = nativeAddressOverride
+      ? pairedDevices.find((d) => d.address.toUpperCase() === nativeAddressOverride.toUpperCase()) || {
+          name: nativeAddressOverride,
+          address: nativeAddressOverride,
+        }
+      : resolveAutoNativePrinter(pairedDevices);
+    if (!chosenDevice) {
+      return {
+        success: false,
+        message: 'කරුණාකර ඔබගේ DD5805 Bluetooth Printer එක ලැයිස්තුවෙන් තෝරන්න.',
+        isWebBluetoothAvailable: true,
+        needsDeviceSelection: true,
+        pairedDevices,
+      };
+    }
+    const escPosBytes = build5805DDSettlementEscPosBytes(settlement, storeSettings);
+    const nativeRes = printBytesViaNativeAndroidBluetooth(chosenDevice.address, escPosBytes);
+    if (!nativeRes.success) {
+      return {
+        success: false,
+        message: formatNativeBtError(nativeRes.errorCode, 'si'),
+        isWebBluetoothAvailable: true,
+        needsDeviceSelection: true,
+        pairedDevices,
+      };
+    }
+    setSavedNativePrinter(chosenDevice.address, nativeRes.deviceName || chosenDevice.name);
+    return {
+      success: true,
+      message: `✅ ණය පියවීමේ රිසිට්පත ${nativeRes.deviceName || chosenDevice.name} මඟින් සාර්ථකව මුද්‍රණය විය!`,
+      isWebBluetoothAvailable: true,
+    };
+  }
+
   if (typeof navigator === 'undefined' || !(navigator as any).bluetooth) {
     return {
       success: false,
-      message: 'මෙම බ්‍රවුසරය Web Bluetooth පහසුකම සඳහා සහය නොදක්වයි. කරුණාකර Chrome බ්‍රවුසරය හෝ සාමාන්‍ය Print බොත්තම භාවිතා කරන්න.',
+      message: 'මෙම Offline App version එකේ DD5805 Bluetooth සම්බන්ධතාව සක්‍රීය කිරීමට නවතම v2.9.24 APK එක install කරන්න (හෝ Chrome බ්‍රවුසරය භාවිතා කරන්න).',
       isWebBluetoothAvailable: false,
     };
   }

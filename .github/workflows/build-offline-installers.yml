@@ -24,7 +24,7 @@ jobs:
         run: npm install --no-save --legacy-peer-deps electron electron-builder
 
       - name: Set Electron metadata temporarily
-        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));const ev=JSON.parse(fs.readFileSync('node_modules/electron/package.json','utf8')).version;p.main='electron/main.cjs';p.version='2.9.23';p.description='OD MART POS Offline Desktop App';p.author='OD MART';p.devDependencies=Object.assign({},p.devDependencies,{electron:ev});fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('Electron version:',ev);"
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));const ev=JSON.parse(fs.readFileSync('node_modules/electron/package.json','utf8')).version;p.main='electron/main.cjs';p.version='2.9.24';p.description='OD MART POS Offline Desktop App';p.author='OD MART';p.devDependencies=Object.assign({},p.devDependencies,{electron:ev});fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('Electron version:',ev);"
 
       - name: Build Windows Setup Installer (.exe) & Portable (.exe)
         env:
@@ -84,11 +84,18 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Inject native DD5805 Classic Bluetooth SPP bridge
+        run: |
+          TARGET_DIR="android/app/src/main/java/com/odmart/pos/offline"
+          mkdir -p "$TARGET_DIR"
+          cp android-native/MainActivity.java "$TARGET_DIR/MainActivity.java"
+          ls -la "$TARGET_DIR/MainActivity.java"
+
       - name: Enable camera & Bluetooth permissions in AndroidManifest
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
-            sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.BLUETOOTH" />\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />\n    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <application|' "$MANIFEST"
+          if [ -f "$MANIFEST" ] && ! grep -q "android.permission.BLUETOOTH_CONNECT" "$MANIFEST"; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />\n    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />\n    <application|' "$MANIFEST"
           fi
 
       - name: Build Android APK
@@ -96,11 +103,40 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.23.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.24.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: OD-MART-POS-Offline-Android-APK
-          path: android/app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.23.apk
+          path: android/app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.24.apk
+          if-no-files-found: error
+
+  build-offline-patch:
+    name: Small Patch Update (.zip) - PC & Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build 100% Offline web bundle
+        run: npm run build:offline
+
+      - name: Package lightweight patch ZIP
+        run: |
+          mkdir -p release-patch
+          (cd dist-offline && zip -r -9 ../release-patch/OD-MART-POS-Offline-PATCH-2.9.24.zip .)
+          ls -lh release-patch/OD-MART-POS-Offline-PATCH-2.9.24.zip
+
+      - name: Upload Offline Patch ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OD-MART-POS-Offline-PATCH-ZIP
+          path: release-patch/OD-MART-POS-Offline-PATCH-2.9.24.zip
           if-no-files-found: error

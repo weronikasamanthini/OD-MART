@@ -11,11 +11,15 @@ import { defineConfig } from 'vite';
  *
  * Does NOT affect the normal online app or VitePWA config.
  */
+import fs from 'fs';
+
+const OFFLINE_PATCH_VERSION = '2.9.24';
+
 export default defineConfig(() => {
   return {
     base: './',
     define: {
-      __APP_VERSION__: JSON.stringify('2.9.23-offline'),
+      __APP_VERSION__: JSON.stringify(`${OFFLINE_PATCH_VERSION}-offline`),
       __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
       'import.meta.env.VITE_OFFLINE_ONLY': JSON.stringify('true'),
     },
@@ -31,6 +35,25 @@ export default defineConfig(() => {
           if (id === '\0virtual:pwa-register') {
             return 'export function registerSW() { return () => Promise.resolve(); }';
           }
+        },
+      },
+      {
+        name: 'offline-patch-meta',
+        closeBundle() {
+          const outDir = path.resolve(__dirname, 'dist-offline');
+          if (!fs.existsSync(outDir)) {
+            fs.mkdirSync(outDir, { recursive: true });
+          }
+          const meta = {
+            appId: 'com.odmart.pos.offline',
+            version: OFFLINE_PATCH_VERSION,
+            builtAt: new Date().toISOString(),
+          };
+          fs.writeFileSync(
+            path.join(outDir, 'patch-meta.json'),
+            JSON.stringify(meta, null, 2) + '\n',
+            'utf8'
+          );
         },
       },
     ],

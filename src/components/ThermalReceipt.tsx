@@ -24,11 +24,18 @@ import {
 } from '../utils/receiptImage';
 import {
   BluetoothRasterMode,
+  NativeBluetoothDevice,
   generateBillShareMessage,
   getBluetoothRasterMode,
   getLocalizedItemName,
+  getNativePairedBluetoothPrinters,
+  getSavedNativePrinterAddress,
+  getSavedNativePrinterName,
+  hasNativeBluetoothPermission,
+  isNativeAndroidBluetoothAvailable,
   printViaWebBluetooth5805DD,
   printViaCachedBluetooth5805DDSilent,
+  requestNativeBluetoothPermission,
   sanitizeToEnglish,
   setBluetoothRasterMode,
   toEscPosAscii,
@@ -64,6 +71,12 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({ bill, onClose, o
   } | null>(null);
   const [btRasterMode, setBtRasterMode] = useState<BluetoothRasterMode>(() =>
     getBluetoothRasterMode()
+  );
+  const hasNativeBt = isNativeAndroidBluetoothAvailable();
+  const [nativePrinters, setNativePrinters] = useState<NativeBluetoothDevice[]>([]);
+  const [showNativePicker, setShowNativePicker] = useState(false);
+  const [savedNativeName, setSavedNativeName] = useState<string>(() =>
+    hasNativeBt ? getSavedNativePrinterName() : ''
   );
 
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -307,16 +320,17 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({ bill, onClose, o
     }
   }, [autoPrint]);
 
-  // Handle direct Bluetooth print to 5805DD
-  const handleBluetoothPrint = async () => {
+  // Handle direct Bluetooth print to 5805DD (supports Native Android Classic SPP & Web Bluetooth)
+  const handleBluetoothPrint = async (nativeAddressOverride?: string) => {
     if (isBluetoothPrinting) return;
     const activeLang = languageRef.current;
     setIsBluetoothPrinting(true);
+    setShowNativePicker(false);
     setBluetoothStatus({
       text:
         activeLang === 'si'
-          ? `බ්ලූටූත් 5805DD (${btRasterMode === 'esc_star' ? 'ESC*' : 'GS v0'}) මඟින් සිංහල බිල්පත + QR සකසමින්...`
-          : `Preparing English bill + QR for Bluetooth 5805DD (${btRasterMode === 'esc_star' ? 'ESC*' : 'GS v0'})...`,
+          ? `බ්ලූටූත් DD5805 (${btRasterMode === 'esc_star' ? 'ESC*' : 'GS v0'}) මඟින් බිල්පත සකසමින්...`
+          : `Preparing bill for Bluetooth DD5805 (${btRasterMode === 'esc_star' ? 'ESC*' : 'GS v0'})...`,
       type: 'info',
     });
 
@@ -325,11 +339,19 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({ bill, onClose, o
         effectiveBill,
         store,
         activeLang,
-        btRasterMode
+        btRasterMode,
+        nativeAddressOverride
       );
       if (result.success) {
+        if (hasNativeBt) {
+          setSavedNativeName(getSavedNativePrinterName());
+        }
         setBluetoothStatus({ text: result.message, type: 'success' });
       } else {
+        if (result.needsDeviceSelection && result.pairedDevices && result.pairedDevices.length > 0) {
+          setNativePrinters(result.pairedDevices);
+          setShowNativePicker(true);
+        }
         setBluetoothStatus({ text: result.message, type: 'error' });
       }
     } catch (err: any) {
@@ -342,6 +364,32 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({ bill, onClose, o
       });
     } finally {
       setIsBluetoothPrinting(false);
+    }
+  };
+
+  const handleOpenNativePrinterPicker = () => {
+    if (!hasNativeBluetoothPermission()) {
+      requestNativeBluetoothPermission();
+      setBluetoothStatus({
+        text:
+          language === 'si'
+            ? 'Bluetooth අවසරය ලබා දී නැවත Printer බොත්තම ඔබන්න.'
+            : 'Please grant Bluetooth permission and tap again.',
+        type: 'info',
+      });
+      return;
+    }
+    const list = getNativePairedBluetoothPrinters();
+    setNativePrinters(list);
+    setShowNativePicker(true);
+    if (list.length === 0) {
+      setBluetoothStatus({
+        text:
+          language === 'si'
+            ? 'Pair කළ Bluetooth Printer එකක් හමු නොවීය. Phone Bluetooth Settings වල DD5805 Pair කරන්න.'
+            : 'No paired Bluetooth devices found. Pair DD5805 in phone Bluetooth Settings.',
+        type: 'error',
+      });
     }
   };
 
@@ -582,46 +630,114 @@ export const ThermalReceipt: React.FC<ThermalReceiptProps> = ({ bill, onClose, o
         </button>
 
         {/* Bluetooth Printer */}
-        <div className="flex items-center gap-1.5">
-          <button
-            id="bluetooth-5805dd-print-btn"
-            onClick={handleBluetoothPrint}
-            disabled={isBluetoothPrinting}
-            className="flex-1 py-2 px-3 rounded-xl bg-blue-900/60 hover:bg-blue-800/80 active:scale-[0.98] text-white text-xs font-bold flex items-center justify-between border border-blue-500/40 cursor-pointer shadow-sm transition-all min-w-0"
-            title="Bluetooth 5805DD Direct Print (Key B)"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Bluetooth className="w-4 h-4 text-sky-300 shrink-0" />
-              <span className="truncate">
-                {language === 'si' ? 'බ්ලූටූත් 5805 (සිංහල + QR)' : 'Bluetooth 5805 (EN + QR)'}
-              </span>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              id="bluetooth-5805dd-print-btn"
+              onClick={() => handleBluetoothPrint()}
+              disabled={isBluetoothPrinting}
+              className="flex-1 py-2 px-3 rounded-xl bg-blue-900/60 hover:bg-blue-800/80 active:scale-[0.98] text-white text-xs font-bold flex items-center justify-between border border-blue-500/40 cursor-pointer shadow-sm transition-all min-w-0"
+              title="Bluetooth DD5805 Direct Print (Key B)"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Bluetooth className="w-4 h-4 text-sky-300 shrink-0" />
+                <span className="truncate">
+                  {hasNativeBt && savedNativeName
+                    ? `BT: ${savedNativeName}`
+                    : language === 'si'
+                    ? onlineOrderQrUrl
+                      ? 'බ්ලූටූත් 5805 (සිංහල + QR)'
+                      : 'බ්ලූටූත් DD5805 (සිංහල)'
+                    : onlineOrderQrUrl
+                    ? 'Bluetooth 5805 (EN + QR)'
+                    : 'Bluetooth DD5805 (EN)'}
+                </span>
+              </div>
+              <span className="text-[10px] bg-blue-950 px-1.5 py-0.5 rounded text-sky-300 font-mono shrink-0">B</span>
+            </button>
+            {hasNativeBt && (
+              <button
+                type="button"
+                id="bluetooth-5805dd-pick-printer-btn"
+                onClick={handleOpenNativePrinterPicker}
+                className="px-2 py-2 rounded-xl bg-sky-950 hover:bg-sky-900 border border-sky-500/50 text-[10px] font-bold text-sky-200 shrink-0 cursor-pointer whitespace-nowrap"
+                title={language === 'si' ? 'Pair කළ Bluetooth Printer එක තෝරන්න / වෙනස් කරන්න' : 'Choose / change paired Bluetooth printer'}
+              >
+                {language === 'si' ? 'තෝරන්න' : 'Pick'}
+              </button>
+            )}
+            <button
+              type="button"
+              id="bluetooth-5805dd-mode-toggle-btn"
+              onClick={() => {
+                const nextMode: BluetoothRasterMode = btRasterMode === 'esc_star' ? 'gs_v0' : 'esc_star';
+                setBtRasterMode(nextMode);
+                setBluetoothRasterMode(nextMode);
+                setBluetoothStatus({
+                  text:
+                    language === 'si'
+                      ? `5805DD මුද්‍රණ මාදිලිය: ${nextMode === 'esc_star' ? 'ESC* (සියලුම 5805 සඳහා)' : 'GS v0 (වේගවත් රාස්ටර්)'}`
+                      : `5805DD Mode: ${nextMode === 'esc_star' ? 'ESC* (Universal)' : 'GS v0 (Raster)'}`,
+                  type: 'info',
+                });
+              }}
+              className="px-2 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-mono font-bold text-sky-300 shrink-0 cursor-pointer whitespace-nowrap"
+              title={
+                language === 'si'
+                  ? 'සිංහල මුද්‍රණය නොපෙනේ නම් ESC* සහ GS v0 අතර මාරු කරන්න'
+                  : 'Switch between ESC* and GS v0 bitmap modes for 5805DD compatibility'
+              }
+            >
+              {btRasterMode === 'esc_star' ? 'ESC*' : 'GS v0'}
+            </button>
+          </div>
+
+          {hasNativeBt && showNativePicker && (
+            <div className="bg-slate-950 border border-sky-500/50 rounded-xl p-2 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-[11px] font-bold text-sky-300 px-1">
+                <span>
+                  {language === 'si' ? 'Pair කළ Bluetooth Printer එක තෝරන්න:' : 'Select paired Bluetooth printer:'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowNativePicker(false)}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              {nativePrinters.length === 0 ? (
+                <div className="text-[10.5px] text-amber-200 px-1 py-1">
+                  {language === 'si'
+                    ? 'Phone Bluetooth Settings වෙත ගොස් DD5805 Printer එක Pair කරන්න (PIN: 0000 හෝ 1234).'
+                    : 'Open phone Bluetooth Settings and pair DD5805 (PIN: 0000 or 1234).'}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                  {nativePrinters.map((dev) => {
+                    const isSaved = dev.address.toUpperCase() === getSavedNativePrinterAddress().toUpperCase();
+                    return (
+                      <button
+                        key={dev.address}
+                        type="button"
+                        onClick={() => handleBluetoothPrint(dev.address)}
+                        className={`w-full text-left px-2.5 py-2 rounded-lg border text-[11px] font-semibold flex items-center justify-between cursor-pointer transition-colors ${
+                          isSaved
+                            ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-200'
+                            : dev.isPrinterLikely
+                            ? 'bg-sky-950/70 border-sky-500/50 text-sky-100 hover:bg-sky-900/70'
+                            : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="truncate">{dev.name}</span>
+                        <span className="text-[9.5px] font-mono text-slate-400 ml-2 shrink-0">{dev.address}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <span className="text-[10px] bg-blue-950 px-1.5 py-0.5 rounded text-sky-300 font-mono shrink-0">B</span>
-          </button>
-          <button
-            type="button"
-            id="bluetooth-5805dd-mode-toggle-btn"
-            onClick={() => {
-              const nextMode: BluetoothRasterMode = btRasterMode === 'esc_star' ? 'gs_v0' : 'esc_star';
-              setBtRasterMode(nextMode);
-              setBluetoothRasterMode(nextMode);
-              setBluetoothStatus({
-                text:
-                  language === 'si'
-                    ? `5805DD මුද්‍රණ මාදිලිය: ${nextMode === 'esc_star' ? 'ESC* (සියලුම 5805 සඳහා)' : 'GS v0 (වේගවත් රාස්ටර්)'}`
-                    : `5805DD Mode: ${nextMode === 'esc_star' ? 'ESC* (Universal)' : 'GS v0 (Raster)'}`,
-                type: 'info',
-              });
-            }}
-            className="px-2 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-mono font-bold text-sky-300 shrink-0 cursor-pointer whitespace-nowrap"
-            title={
-              language === 'si'
-                ? 'සිංහල / QR මුද්‍රණය නොපෙනේ නම් ESC* සහ GS v0 අතර මාරු කරන්න'
-                : 'Switch between ESC* and GS v0 bitmap modes for 5805DD compatibility'
-            }
-          >
-            {btRasterMode === 'esc_star' ? 'ESC*' : 'GS v0'}
-          </button>
+          )}
         </div>
 
         {/* Compact SMS & WhatsApp Share Section */}

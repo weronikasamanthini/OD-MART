@@ -366,6 +366,11 @@ export default function App() {
       setHeldBillsCount(loadHeldBills(activeStorePhone).length);
     };
     const syncOnlineOrdersCount = () => {
+      if (isOfflineStandalone) {
+        setPendingOnlineOrdersCount(0);
+        setIncomingOnlineOrderAlert(null);
+        return;
+      }
       const orders = loadOnlineOrders(activeStorePhone);
       orders.forEach((o) => {
         if (o && o.id && o.status !== 'pending') {
@@ -388,6 +393,7 @@ export default function App() {
       });
     };
     const handleNewOnlineOrderArrived = (e: Event) => {
+      if (isOfflineStandalone) return;
       const detail = (e as CustomEvent).detail;
       const targetPhone = detail?.phone;
       if (targetPhone && getEffectiveStorePhone(targetPhone) !== getEffectiveStorePhone(activeStorePhone)) {
@@ -421,6 +427,7 @@ export default function App() {
       }
     };
     const handleFocusRefresh = () => {
+      if (isOfflineStandalone) return;
       syncOnlineOrdersCount();
       flushPendingOrderStatusUpdates(activeStorePhone).catch(() => {});
       pollLatestOnlineOrdersFromServer(activeStorePhone).catch(() => {});
@@ -436,24 +443,28 @@ export default function App() {
       }
     };
     window.addEventListener('sahanya_held_bills_updated', handleHeldUpdate);
-    window.addEventListener('sahanya_online_orders_updated', syncOnlineOrdersCount);
-    window.addEventListener('sahanya_new_online_order_arrived', handleNewOnlineOrderArrived);
     window.addEventListener('sahanya_store_phone_changed', syncHeldCount);
-    window.addEventListener('sahanya_store_phone_changed', syncOnlineOrdersCount);
     window.addEventListener('sahanya_data_synced', syncHeldCount);
-    window.addEventListener('sahanya_data_synced', syncOnlineOrdersCount);
-    window.addEventListener('storage', syncOnlineOrdersCount);
-    window.addEventListener('focus', handleFocusRefresh);
+    if (!isOfflineStandalone) {
+      window.addEventListener('sahanya_online_orders_updated', syncOnlineOrdersCount);
+      window.addEventListener('sahanya_new_online_order_arrived', handleNewOnlineOrderArrived);
+      window.addEventListener('sahanya_store_phone_changed', syncOnlineOrdersCount);
+      window.addEventListener('sahanya_data_synced', syncOnlineOrdersCount);
+      window.addEventListener('storage', syncOnlineOrdersCount);
+      window.addEventListener('focus', handleFocusRefresh);
+    }
     return () => {
       window.removeEventListener('sahanya_held_bills_updated', handleHeldUpdate);
-      window.removeEventListener('sahanya_online_orders_updated', syncOnlineOrdersCount);
-      window.removeEventListener('sahanya_new_online_order_arrived', handleNewOnlineOrderArrived);
       window.removeEventListener('sahanya_store_phone_changed', syncHeldCount);
-      window.removeEventListener('sahanya_store_phone_changed', syncOnlineOrdersCount);
       window.removeEventListener('sahanya_data_synced', syncHeldCount);
-      window.removeEventListener('sahanya_data_synced', syncOnlineOrdersCount);
-      window.removeEventListener('storage', syncOnlineOrdersCount);
-      window.removeEventListener('focus', handleFocusRefresh);
+      if (!isOfflineStandalone) {
+        window.removeEventListener('sahanya_online_orders_updated', syncOnlineOrdersCount);
+        window.removeEventListener('sahanya_new_online_order_arrived', handleNewOnlineOrderArrived);
+        window.removeEventListener('sahanya_store_phone_changed', syncOnlineOrdersCount);
+        window.removeEventListener('sahanya_data_synced', syncOnlineOrdersCount);
+        window.removeEventListener('storage', syncOnlineOrdersCount);
+        window.removeEventListener('focus', handleFocusRefresh);
+      }
     };
   }, [activeStorePhone]);
   
@@ -740,7 +751,9 @@ export default function App() {
       refreshAllData(p);
       if (typeof navigator === 'undefined' || navigator.onLine) {
         pollLatestBillsFromServer(p).catch(() => {});
-        pollLatestOnlineOrdersFromServer(p).catch(() => {});
+        if (!isOfflineStandalone) {
+          pollLatestOnlineOrdersFromServer(p).catch(() => {});
+        }
         fetchAndApplyServerDatabase(p)
           .then((ok) => {
             if (!cancelled && ok) refreshAllData(p);
@@ -754,7 +767,9 @@ export default function App() {
       if (p !== effectPhone) return;
       flushPendingStoreRegistrations().catch(() => {});
       flushPendingPasswordSyncs().catch(() => {});
-      flushPendingOrderStatusUpdates(p).catch(() => {});
+      if (!isOfflineStandalone) {
+        flushPendingOrderStatusUpdates(p).catch(() => {});
+      }
       if (disconnectSSE) disconnectSSE();
       disconnectSSE = connectRealtimeSync(p);
       syncWithServer(p)
@@ -762,7 +777,9 @@ export default function App() {
           if (!cancelled && res.success) refreshAllData(p);
         })
         .catch(() => {});
-      pollLatestOnlineOrdersFromServer(p).catch(() => {});
+      if (!isOfflineStandalone) {
+        pollLatestOnlineOrdersFromServer(p).catch(() => {});
+      }
     };
     window.addEventListener('focus', handleWakeUp);
     window.addEventListener('online', handleBackOnline);
@@ -1091,8 +1108,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, [activeTab, isAppUnlocked]);
 
-  // Standalone Online Store PWA App (bypasses POS LockScreen & store login completely)
-  if (isStandaloneOnlineStore) {
+  // Standalone Online Store PWA App (bypasses POS LockScreen & store login completely; disabled in offline standalone apps)
+  if (!isOfflineStandalone && isStandaloneOnlineStore) {
     return <OnlineStoreView isStandalone={true} />;
   }
 
@@ -1112,7 +1129,9 @@ export default function App() {
               clearModalOpenedFromMenu();
             }
             refreshAllData(latestPhone);
-            pollLatestOnlineOrdersFromServer(latestPhone).catch(() => {});
+            if (!isOfflineStandalone) {
+              pollLatestOnlineOrdersFromServer(latestPhone).catch(() => {});
+            }
             setIsAppUnlocked(true);
             if (isAdmin) {
               setIsAdminUnlocked(true);
@@ -1140,7 +1159,7 @@ export default function App() {
             setIsStorePhoneLoginOpen(true);
           }}
           onShareApp={canShareAppOnLogin ? () => setIsShareAppOpen(true) : undefined}
-          onOpenOnlineStore={() => setIsOnlineStoreOpen(true)}
+          onOpenOnlineStore={isOfflineStandalone ? undefined : () => setIsOnlineStoreOpen(true)}
         />
         {/* Phone-Partitioned Database Login Modal */}
         <StorePhoneLoginModal
@@ -1160,7 +1179,7 @@ export default function App() {
           activeStorePhone={activeStorePhone}
           storeSettings={storeSettings}
         />
-        {isOnlineStoreOpen && (
+        {!isOfflineStandalone && isOnlineStoreOpen && (
           <OnlineStoreView
             isOpen={isOnlineStoreOpen}
             onClose={() => setIsOnlineStoreOpen(false)}
@@ -1220,15 +1239,23 @@ export default function App() {
               }
             : undefined
         }
-        onOpenOnlineStore={() => {
-          clearModalOpenedFromMenu();
-          setIsOnlineStoreOpen(true);
-        }}
-        onOpenOnlineOrders={() => {
-          clearModalOpenedFromMenu();
-          setIsOnlineOrdersOpen(true);
-        }}
-        pendingOnlineOrdersCount={pendingOnlineOrdersCount}
+        onOpenOnlineStore={
+          isOfflineStandalone
+            ? undefined
+            : () => {
+                clearModalOpenedFromMenu();
+                setIsOnlineStoreOpen(true);
+              }
+        }
+        onOpenOnlineOrders={
+          isOfflineStandalone
+            ? undefined
+            : () => {
+                clearModalOpenedFromMenu();
+                setIsOnlineOrdersOpen(true);
+              }
+        }
+        pendingOnlineOrdersCount={isOfflineStandalone ? 0 : pendingOnlineOrdersCount}
         onBackToPos={handleReturnFromTabToMenuOrPos}
         backLabel={isTabOpenedFromMenu ? 'ආපසු Menu' : undefined}
         heldBillsCount={heldBillsCount}
@@ -1279,8 +1306,8 @@ export default function App() {
         onToggleSinhalaKeyboard={() => setIsSinhalaKeyboardOpen((prev) => !prev)}
       />
 
-      {/* Live Incoming Online Order Alert Banner (Instant notification in the registered shop) */}
-      {incomingOnlineOrderAlert && !isOnlineOrdersOpen && !isOnlineStoreOpen && (
+      {/* Live Incoming Online Order Alert Banner (Instant notification in the registered shop; disabled in offline standalone apps) */}
+      {!isOfflineStandalone && incomingOnlineOrderAlert && !isOnlineOrdersOpen && !isOnlineStoreOpen && (
         <div
           id="live-incoming-online-order-alert"
           className="no-print fixed top-16 right-3 sm:right-5 left-3 sm:left-auto z-[45] sm:w-[400px] bg-slate-900 border-2 border-orange-400 rounded-2xl shadow-2xl shadow-black/90 p-3.5 text-slate-100"
@@ -1425,15 +1452,23 @@ export default function App() {
             storeSettings={storeSettings}
             onUpdateStoreSettings={(updated) => setStoreSettings(updated)}
             onOpenSuppliers={handleOpenSuppliers}
-            onOpenOnlineOrders={() => {
-              clearModalOpenedFromMenu();
-              setIsOnlineOrdersOpen(true);
-            }}
-            pendingOnlineOrdersCount={pendingOnlineOrdersCount}
-            onOpenOnlineStore={() => {
-              clearModalOpenedFromMenu();
-              setIsOnlineStoreOpen(true);
-            }}
+            onOpenOnlineOrders={
+              isOfflineStandalone
+                ? undefined
+                : () => {
+                    clearModalOpenedFromMenu();
+                    setIsOnlineOrdersOpen(true);
+                  }
+            }
+            pendingOnlineOrdersCount={isOfflineStandalone ? 0 : pendingOnlineOrdersCount}
+            onOpenOnlineStore={
+              isOfflineStandalone
+                ? undefined
+                : () => {
+                    clearModalOpenedFromMenu();
+                    setIsOnlineStoreOpen(true);
+                  }
+            }
             activeStorePhone={activeStorePhone}
             onBackToPos={handleReturnFromTabToMenuOrPos}
             backLabel={isTabOpenedFromMenu ? 'ආපසු මෙනුවට (Back to Menu)' : undefined}
@@ -1517,10 +1552,10 @@ export default function App() {
         onOpenExpenses={() => setIsExpensesOpen(true)}
         onOpenIncomeTax={() => setIsIncomeTaxOpen(true)}
         onOpenBankTransactions={() => setIsBankTransactionsOpen(true)}
-        onOpenOnlineStore={() => setIsOnlineStoreOpen(true)}
-        onOpenOnlineOrders={() => setIsOnlineOrdersOpen(true)}
-        onOpenDeliveryRates={() => setIsDeliveryRatesOpen(true)}
-        pendingOnlineOrdersCount={pendingOnlineOrdersCount}
+        onOpenOnlineStore={isOfflineStandalone ? undefined : () => setIsOnlineStoreOpen(true)}
+        onOpenOnlineOrders={isOfflineStandalone ? undefined : () => setIsOnlineOrdersOpen(true)}
+        onOpenDeliveryRates={isOfflineStandalone ? undefined : () => setIsDeliveryRatesOpen(true)}
+        pendingOnlineOrdersCount={isOfflineStandalone ? 0 : pendingOnlineOrdersCount}
         onLockApp={handleLockApp}
         onBeforeOpen={(proceed) => promptPhonePassword('පද්ධති මෙනුව (Menu)', proceed)}
       />
@@ -1658,10 +1693,14 @@ export default function App() {
           setIsMasterDirectoryOpen(false);
           handleStorePhoneSuccess(selectedPhone, true);
         }}
-        onOpenOnlineStore={() => {
-          clearModalOpenedFromMenu();
-          setIsOnlineStoreOpen(true);
-        }}
+        onOpenOnlineStore={
+          isOfflineStandalone
+            ? undefined
+            : () => {
+                clearModalOpenedFromMenu();
+                setIsOnlineStoreOpen(true);
+              }
+        }
       />
 
       {isMasterExtraServicesOpen && (
@@ -1672,8 +1711,8 @@ export default function App() {
         />
       )}
 
-      {/* Online Marketplace Overlay (opened from POS header "Online මිලදී ගන්න") */}
-      {isOnlineStoreOpen && (
+      {/* Online Marketplace Overlay (opened from POS header "Online මිලදී ගන්න"; disabled in offline standalone apps) */}
+      {!isOfflineStandalone && isOnlineStoreOpen && (
         <OnlineStoreView
           isOpen={isOnlineStoreOpen}
           onClose={() => {
@@ -1696,44 +1735,48 @@ export default function App() {
         />
       )}
 
-      {/* Store Incoming Online Orders Inbox Modal */}
-      <StoreOnlineOrdersModal
-        isOpen={isOnlineOrdersOpen}
-        onClose={() =>
-          closeModalMenuAware(() => {
-            setIsOnlineOrdersOpen(false);
-            setInitialPrintOrderId(null);
-          })
-        }
-        onBackToPos={() =>
-          closeModalMenuAware(() => {
-            setIsOnlineOrdersOpen(false);
-            setInitialPrintOrderId(null);
-          })
-        }
-        activeStorePhone={activeStorePhone}
-        storeSettings={storeSettings}
-        storeItems={items}
-        billsCount={bills.length}
-        onUpdateStoreSettings={(updated) => {
-          saveStoreSettings(updated, activeStorePhone);
-          setStoreSettings(updated);
-        }}
-        onDataUpdated={() => refreshAllData(activeStorePhone)}
-        initialPrintOrderId={initialPrintOrderId}
-        onClearInitialPrintOrderId={() => setInitialPrintOrderId(null)}
-      />
+      {/* Store Incoming Online Orders Inbox Modal (disabled in offline standalone apps) */}
+      {!isOfflineStandalone && (
+        <StoreOnlineOrdersModal
+          isOpen={isOnlineOrdersOpen}
+          onClose={() =>
+            closeModalMenuAware(() => {
+              setIsOnlineOrdersOpen(false);
+              setInitialPrintOrderId(null);
+            })
+          }
+          onBackToPos={() =>
+            closeModalMenuAware(() => {
+              setIsOnlineOrdersOpen(false);
+              setInitialPrintOrderId(null);
+            })
+          }
+          activeStorePhone={activeStorePhone}
+          storeSettings={storeSettings}
+          storeItems={items}
+          billsCount={bills.length}
+          onUpdateStoreSettings={(updated) => {
+            saveStoreSettings(updated, activeStorePhone);
+            setStoreSettings(updated);
+          }}
+          onDataUpdated={() => refreshAllData(activeStorePhone)}
+          initialPrintOrderId={initialPrintOrderId}
+          onClearInitialPrintOrderId={() => setInitialPrintOrderId(null)}
+        />
+      )}
 
-      {/* Online Delivery Transport Rates Configuration Modal */}
-      <DeliveryRatesModal
-        isOpen={isDeliveryRatesOpen}
-        settings={storeSettings}
-        activeStorePhone={activeStorePhone}
-        onSave={(updated) => setStoreSettings(updated)}
-        onClose={() => closeModalMenuAware(() => setIsDeliveryRatesOpen(false))}
-        onBackToPos={() => closeModalMenuAware(() => setIsDeliveryRatesOpen(false))}
-        backLabel={modalOpenedFromMenuRef.current ? 'ආපසු Menu' : undefined}
-      />
+      {/* Online Delivery Transport Rates Configuration Modal (disabled in offline standalone apps) */}
+      {!isOfflineStandalone && (
+        <DeliveryRatesModal
+          isOpen={isDeliveryRatesOpen}
+          settings={storeSettings}
+          activeStorePhone={activeStorePhone}
+          onSave={(updated) => setStoreSettings(updated)}
+          onClose={() => closeModalMenuAware(() => setIsDeliveryRatesOpen(false))}
+          onBackToPos={() => closeModalMenuAware(() => setIsDeliveryRatesOpen(false))}
+          backLabel={modalOpenedFromMenuRef.current ? 'ආපසු Menu' : undefined}
+        />
+      )}
 
       {/* PWA & Service Worker Automatic Update Banner (hidden in 100% Offline Standalone EXE/APK mode) */}
       {!isOfflineStandalone && <UpdateNotification />}

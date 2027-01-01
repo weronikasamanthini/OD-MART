@@ -10,6 +10,7 @@ import { ThermalStockReport } from './ThermalStockReport';
 import { BackupRestoreModal } from './BackupRestoreModal';
 import { WholesaleStockTab } from './WholesaleStockTab';
 import { transliterateSinglishToSinhala } from '../utils/singlishToSinhala';
+import { isOfflineStandaloneMode } from '../utils/offlineMode';
 import {
   DEFAULT_ITEM_CATEGORIES,
   DEFAULT_ITEM_UNITS,
@@ -295,7 +296,8 @@ export const StockManagement: React.FC<StockManagementProps> = ({
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [addModalNotice, setAddModalNotice] = useState<string>('');
-  const [alsoEnableStoreForOnline, setAlsoEnableStoreForOnline] = useState(() => storeSettings.enableOnlineStore === false);
+  const isOfflineStandalone = isOfflineStandaloneMode();
+  const [alsoEnableStoreForOnline, setAlsoEnableStoreForOnline] = useState(() => !isOfflineStandalone && storeSettings.enableOnlineStore === false);
   const [togglingOnlineStore, setTogglingOnlineStore] = useState(false);
 
   const { eligibleOnlineCount } = useMemo(() => {
@@ -1825,42 +1827,44 @@ export const StockManagement: React.FC<StockManagementProps> = ({
           <div />
         )}
 
-        {/* Compact Online ON / OFF Toggle Button Only */}
-        <button
-          type="button"
-          id="stock-toggle-online-store-btn"
-          disabled={togglingOnlineStore}
-          onClick={() => handleToggleOnlineStore()}
-          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-extrabold shadow-md transition-all active:scale-95 disabled:opacity-60 cursor-pointer whitespace-nowrap border ${
-            storeSettings.enableOnlineStore !== false
-              ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/70'
-              : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'
-          }`}
-          title={
-            storeSettings.enableOnlineStore !== false
-              ? 'Online Store දැනට ON (නැවැත්වීමට click කරන්න)'
-              : 'Online Store දැනට OFF (සක්‍රීය කිරීමට click කරන්න)'
-          }
-        >
-          <span
-            className={`inline-flex items-center w-8 h-4 rounded-full p-0.5 transition-colors ${
-              storeSettings.enableOnlineStore !== false ? 'bg-emerald-950/70 justify-end' : 'bg-slate-950 justify-start'
+        {/* Compact Online ON / OFF Toggle Button Only (hidden in offline standalone apps) */}
+        {!isOfflineStandalone && (
+          <button
+            type="button"
+            id="stock-toggle-online-store-btn"
+            disabled={togglingOnlineStore}
+            onClick={() => handleToggleOnlineStore()}
+            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-extrabold shadow-md transition-all active:scale-95 disabled:opacity-60 cursor-pointer whitespace-nowrap border ${
+              storeSettings.enableOnlineStore !== false
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/70'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'
             }`}
+            title={
+              storeSettings.enableOnlineStore !== false
+                ? 'Online Store දැනට ON (නැවැත්වීමට click කරන්න)'
+                : 'Online Store දැනට OFF (සක්‍රීය කිරීමට click කරන්න)'
+            }
           >
             <span
-              className={`w-3 h-3 rounded-full ${
-                storeSettings.enableOnlineStore !== false ? 'bg-emerald-300' : 'bg-slate-400'
+              className={`inline-flex items-center w-8 h-4 rounded-full p-0.5 transition-colors ${
+                storeSettings.enableOnlineStore !== false ? 'bg-emerald-950/70 justify-end' : 'bg-slate-950 justify-start'
               }`}
-            />
-          </span>
-          <span>
-            {togglingOnlineStore
-              ? 'සැකසෙමින්...'
-              : storeSettings.enableOnlineStore !== false
-              ? 'Online: ON'
-              : 'Online: OFF'}
-          </span>
-        </button>
+            >
+              <span
+                className={`w-3 h-3 rounded-full ${
+                  storeSettings.enableOnlineStore !== false ? 'bg-emerald-300' : 'bg-slate-400'
+                }`}
+              />
+            </span>
+            <span>
+              {togglingOnlineStore
+                ? 'සැකසෙමින්...'
+                : storeSettings.enableOnlineStore !== false
+                ? 'Online: ON'
+                : 'Online: OFF'}
+            </span>
+          </button>
+        )}
       </div>
       {/* Real-time feedback notification */}
       {scanMessage && (
@@ -1878,7 +1882,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
             <span>{scanMessage.text}</span>
           </span>
           <div className="flex items-center gap-2 ml-auto">
-            {scanMessage.type === 'success' && storeSettings.enableOnlineStore === false && eligibleOnlineCount > 0 && (
+            {!isOfflineStandalone && scanMessage.type === 'success' && storeSettings.enableOnlineStore === false && eligibleOnlineCount > 0 && (
               <button
                 type="button"
                 id="scan-message-publish-online-btn"
@@ -1945,7 +1949,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                 <span>✅ තොගයට සුරකින්න (Save)</span>
               </button>
 
-              {storeSettings.enableOnlineStore === false && (
+              {!isOfflineStandalone && storeSettings.enableOnlineStore === false && (
                 <button
                   type="button"
                   id="commit-restock-batch-top-and-online-btn"
@@ -2274,7 +2278,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                 </div>
               </button>
 
-              {storeSettings.enableOnlineStore === false && (
+              {!isOfflineStandalone && storeSettings.enableOnlineStore === false && (
                 <button
                   type="button"
                   id="commit-restock-batch-and-online-btn"
@@ -2958,8 +2962,8 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                             <span>තොග එකතු</span>
                           </button>
 
-                          {/* Per-Item Online Store Publish / Toggle */}
-                          {storeSettings.enableOnlineStore !== false ? (
+                          {/* Per-Item Online Store Publish / Toggle (hidden in offline standalone apps) */}
+                          {!isOfflineStandalone && (storeSettings.enableOnlineStore !== false ? (
                             <button
                               type="button"
                               onClick={() => {
@@ -3047,7 +3051,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                               <ShoppingBag className="w-3 h-3" />
                               <span>Online එක් කරන්න</span>
                             </button>
-                          )}
+                          ))}
 
                           {/* Delete */}
                           <button
@@ -3376,7 +3380,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                       <Check className="w-4 h-4" />
                       <span>✅ තොගය සුරකින්න (Save Stock)</span>
                     </button>
-                    {storeSettings.enableOnlineStore === false && (
+                    {!isOfflineStandalone && storeSettings.enableOnlineStore === false && (
                       <button
                         type="button"
                         id="quick-restock-save-and-online-btn"
@@ -4337,35 +4341,37 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                 </div>
               </div>
 
-              {/* Online Store Item Visibility & Store Opt-In */}
-              <div className="bg-sky-950/30 border border-sky-500/40 rounded-xl p-2.5 flex flex-col gap-2">
-                <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
-                  <div className="flex items-center gap-2 text-xs text-sky-200 font-semibold">
-                    <ShoppingBag className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span>Online Store හි පළ කරන්න (Show in Online Store)</span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={formData.onlineAvailable !== false}
-                    onChange={(e) => setFormData({ ...formData, onlineAvailable: e.target.checked })}
-                    className="w-4 h-4 accent-sky-500 cursor-pointer"
-                  />
-                </label>
-                {storeSettings.enableOnlineStore === false && (
-                  <label className="flex items-start gap-2 pt-2 border-t border-sky-800/40 cursor-pointer select-none text-[11px] text-amber-200">
+              {/* Online Store Item Visibility & Store Opt-In (hidden in offline standalone apps) */}
+              {!isOfflineStandalone && (
+                <div className="bg-sky-950/30 border border-sky-500/40 rounded-xl p-2.5 flex flex-col gap-2">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+                    <div className="flex items-center gap-2 text-xs text-sky-200 font-semibold">
+                      <ShoppingBag className="w-4 h-4 text-sky-400 shrink-0" />
+                      <span>Online Store හි පළ කරන්න (Show in Online Store)</span>
+                    </div>
                     <input
-                      id="also-enable-store-for-online-checkbox"
                       type="checkbox"
-                      checked={alsoEnableStoreForOnline}
-                      onChange={(e) => setAlsoEnableStoreForOnline(e.target.checked)}
-                      className="w-4 h-4 mt-0.5 accent-emerald-500 cursor-pointer shrink-0"
+                      checked={formData.onlineAvailable !== false}
+                      onChange={(e) => setFormData({ ...formData, onlineAvailable: e.target.checked })}
+                      className="w-4 h-4 accent-sky-500 cursor-pointer"
                     />
-                    <span>
-                      <strong>මෙම ආයතනයද Online Store වෙත සක්‍රීය කරන්න</strong> — (දැනට ඔබේ ආයතනය Private තත්ත්වයේ ඇත. පහත <strong>&quot;සුරැක Online Store වෙතත් එක් කරන්න&quot;</strong> බොත්තමෙන් හෝ මෙය ✓ කිරීමෙන් Online Store හි දිස්වේ.)
-                    </span>
                   </label>
-                )}
-              </div>
+                  {storeSettings.enableOnlineStore === false && (
+                    <label className="flex items-start gap-2 pt-2 border-t border-sky-800/40 cursor-pointer select-none text-[11px] text-amber-200">
+                      <input
+                        id="also-enable-store-for-online-checkbox"
+                        type="checkbox"
+                        checked={alsoEnableStoreForOnline}
+                        onChange={(e) => setAlsoEnableStoreForOnline(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 accent-emerald-500 cursor-pointer shrink-0"
+                      />
+                      <span>
+                        <strong>මෙම ආයතනයද Online Store වෙත සක්‍රීය කරන්න</strong> — (දැනට ඔබේ ආයතනය Private තත්ත්වයේ ඇත. පහත <strong>&quot;සුරැක Online Store වෙතත් එක් කරන්න&quot;</strong> බොත්තමෙන් හෝ මෙය ✓ කිරීමෙන් Online Store හි දිස්වේ.)
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
@@ -4383,7 +4389,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                   <Check className="w-4 h-4" />
                   <span>යාවත්කාලීන කරන්න</span>
                 </button>
-                {storeSettings.enableOnlineStore === false && (
+                {!isOfflineStandalone && storeSettings.enableOnlineStore === false && (
                   <button
                     type="button"
                     id="save-edit-item-and-online-btn"
@@ -5823,43 +5829,45 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                       )}
                     </div>
 
-                    {/* Online Store Publishing Control */}
-                    <div className="bg-sky-950/25 border border-sky-500/40 rounded-xl p-2.5 flex flex-col gap-2">
-                      <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
-                        <div className="flex items-center gap-2 text-xs font-bold text-sky-200">
-                          <ShoppingBag className="w-4 h-4 text-sky-400 shrink-0" />
-                          <span>Online Store හි පළ කරන්න (Show in Online Store)</span>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={formData.onlineAvailable !== false}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setFormData({ ...formData, onlineAvailable: checked });
-                            if (!checked) {
-                              setAlsoEnableStoreForOnline(false);
-                            } else if (storeSettings.enableOnlineStore === false) {
-                              setAlsoEnableStoreForOnline(true);
-                            }
-                          }}
-                          className="w-4 h-4 accent-sky-500 cursor-pointer"
-                        />
-                      </label>
-                      {storeSettings.enableOnlineStore === false && (
-                        <label className="flex items-start gap-2 pt-2 border-t border-sky-800/40 cursor-pointer select-none text-[11px] text-amber-200">
+                    {/* Online Store Publishing Control (hidden in offline standalone apps) */}
+                    {!isOfflineStandalone && (
+                      <div className="bg-sky-950/25 border border-sky-500/40 rounded-xl p-2.5 flex flex-col gap-2">
+                        <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+                          <div className="flex items-center gap-2 text-xs font-bold text-sky-200">
+                            <ShoppingBag className="w-4 h-4 text-sky-400 shrink-0" />
+                            <span>Online Store හි පළ කරන්න (Show in Online Store)</span>
+                          </div>
                           <input
-                            id="also-enable-store-for-online-checkbox"
                             type="checkbox"
-                            checked={alsoEnableStoreForOnline}
-                            onChange={(e) => setAlsoEnableStoreForOnline(e.target.checked)}
-                            className="w-4 h-4 mt-0.5 accent-emerald-500 cursor-pointer shrink-0"
+                            checked={formData.onlineAvailable !== false}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setFormData({ ...formData, onlineAvailable: checked });
+                              if (!checked) {
+                                setAlsoEnableStoreForOnline(false);
+                              } else if (storeSettings.enableOnlineStore === false) {
+                                setAlsoEnableStoreForOnline(true);
+                              }
+                            }}
+                            className="w-4 h-4 accent-sky-500 cursor-pointer"
                           />
-                          <span>
-                            <strong>මෙම ආයතනයද Online Store වෙත සක්‍රීය කරන්න</strong> — (සුරැකූ වහාම ඔබේ ආයතනය සහ මෙම භාණ්ඩය Online Store හි දිස්වේ. පෞද්ගලිකව තබා ගැනීමට නම් ✓ ඉවත් කරන්න.)
-                          </span>
                         </label>
-                      )}
-                    </div>
+                        {storeSettings.enableOnlineStore === false && (
+                          <label className="flex items-start gap-2 pt-2 border-t border-sky-800/40 cursor-pointer select-none text-[11px] text-amber-200">
+                            <input
+                              id="also-enable-store-for-online-checkbox"
+                              type="checkbox"
+                              checked={alsoEnableStoreForOnline}
+                              onChange={(e) => setAlsoEnableStoreForOnline(e.target.checked)}
+                              className="w-4 h-4 mt-0.5 accent-emerald-500 cursor-pointer shrink-0"
+                            />
+                            <span>
+                              <strong>මෙම ආයතනයද Online Store වෙත සක්‍රීය කරන්න</strong> — (සුරැකූ වහාම ඔබේ ආයතනය සහ මෙම භාණ්ඩය Online Store හි දිස්වේ. පෞද්ගලිකව තබා ගැනීමට නම් ✓ ඉවත් කරන්න.)
+                            </span>
+                          </label>
+                        )}
+                      </div>
+                    )}
 
                     {/* Modal Actions */}
                     <div className="flex flex-col gap-2 pt-2.5 border-t border-slate-800">
@@ -5889,7 +5897,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
                           {isOverLimit ? '❌ වට්ටම වැඩියි - සුරැකිය නොහැක' : (editingItem ? 'යාවත්කාලීන කරන්න' : 'තොගයට සුරකින්න')}
                         </button>
                       </div>
-                      {storeSettings.enableOnlineStore === false && !isOverLimit && (
+                      {!isOfflineStandalone && storeSettings.enableOnlineStore === false && !isOverLimit && (
                         <button
                           id="save-new-item-and-online-btn"
                           type="button"
@@ -5913,7 +5921,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
       {managingBatchesItem && (
         <BatchManagementModal
           item={managingBatchesItem}
-          enableOnlineStore={storeSettings.enableOnlineStore !== false}
+          enableOnlineStore={isOfflineStandalone ? true : storeSettings.enableOnlineStore !== false}
           onSave={(updatedItem, enableStoreOnlineToo) => {
             const shouldActivateStore = Boolean(enableStoreOnlineToo) && storeSettings.enableOnlineStore === false;
             const activatedSettings: StoreSettings | null = shouldActivateStore

@@ -1,7 +1,7 @@
 // Application Version & Deployment Metadata
 // Incremented automatically or during release to guarantee cache invalidation
-export const APP_VERSION = '2.9.23';
-export const APP_BUILD_TIME = '2027-01-01T03:20:00.000Z';
+export const APP_VERSION = '2.9.24';
+export const APP_BUILD_TIME = '2027-01-01T09:20:00.000Z';
 
 // Helper to determine if server version is strictly newer than client
 export function isNewerVersion(serverVer: string, clientVer: string): boolean {

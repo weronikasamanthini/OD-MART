@@ -1,4 +1,5 @@
 import { cleanPhoneDigits } from './storage';
+import { isOfflineStandaloneMode } from './offlineMode';
 
 /**
  * Resolves the public shareable origin so QR codes printed on POS receipts
@@ -24,6 +25,7 @@ export function getPublicAppOrigin(): string {
  * Scanning opens the Online Store directly with zero login, registration, or password prompts.
  */
 export function buildOnlineStoreQrUrl(storePhone?: string): string {
+  if (isOfflineStandaloneMode()) return '';
   const origin = getPublicAppOrigin();
   const cleanPhone = cleanPhoneDigits(storePhone);
   const storeParam = cleanPhone ? `&store=${encodeURIComponent(cleanPhone)}` : '';

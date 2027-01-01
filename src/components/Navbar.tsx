@@ -563,6 +563,37 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
+          {/* Mobile POS Model Switch Button (right in front of Add Items button on phone) */}
+          {activeTab === 'pos' && onTogglePosModel && (
+            <button
+              type="button"
+              id="navbar-pos-model-mobile-btn"
+              onClick={onTogglePosModel}
+              className={`inline-flex md:hidden items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-bold transition-all active:scale-95 shadow-md cursor-pointer whitespace-nowrap ${
+                isPosModel2Active
+                  ? 'bg-neutral-800 hover:bg-neutral-700 border-neutral-600 text-white'
+                  : 'bg-white hover:bg-orange-50 border-neutral-300 text-neutral-900'
+              }`}
+              title={
+                isPosModel2Active
+                  ? 'පෙර POS ආකෘතියට මාරු වන්න (Model 1)'
+                  : 'සුදු Grid POS ආකෘතියට මාරු වන්න (Model 2)'
+              }
+            >
+              {isPosModel2Active ? (
+                <>
+                  <LayoutList className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Model 1</span>
+                </>
+              ) : (
+                <>
+                  <LayoutGrid className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                  <span>Model 2</span>
+                </>
+              )}
+            </button>
+          )}
+
           {/* Mobile Red Add Items to Bill Button (POS only) */}
           {activeTab === 'pos' && onOpenAddItemsToBill && (
             <button
@@ -776,33 +807,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {onTogglePosModel && (
-              <button
-                type="button"
-                id="mobile-shortcut-pos-model-btn"
-                onClick={() => {
-                  setIsMobileShortcutsOpen(false);
-                  onTogglePosModel();
-                }}
-                className={`p-3 rounded-xl border text-left flex flex-col gap-1.5 active:scale-95 transition-all cursor-pointer ${
-                  isPosModel2Active
-                    ? 'bg-neutral-800 hover:bg-neutral-700 border-neutral-600 text-white'
-                    : 'bg-white hover:bg-orange-50 border-neutral-300 text-neutral-900'
-                }`}
-              >
-                {isPosModel2Active ? (
-                  <>
-                    <LayoutList className="w-5 h-5 text-emerald-400" />
-                    <span className="text-xs font-bold">Model 1</span>
-                  </>
-                ) : (
-                  <>
-                    <LayoutGrid className="w-5 h-5 text-orange-600" />
-                    <span className="text-xs font-bold">Model 2</span>
-                  </>
-                )}
-              </button>
-            )}
           </div>
         </div>
       </div>
