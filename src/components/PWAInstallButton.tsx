@@ -277,7 +277,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                         <strong>OD-MART-POS-Offline-Windows-SETUP-EXE</strong> zip එක extract කරන්න.
                       </li>
                       <li>
-                        ඇතුළේ තියෙන <strong>OD-MART-POS-Offline-SETUP-2.9.24.exe</strong> file එක double-click කරන්න.
+                        ඇතුළේ තියෙන <strong>OD-MART-POS-Offline-SETUP-2.9.25.exe</strong> file එක double-click කරන්න.
                       </li>
                       <li>
                         <strong>Next → Install → Finish</strong> buttons click කරන්න. Desktop එකේ icon එකක් හැදිලා app එක auto open වෙයි!
@@ -315,7 +315,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                         <strong>OD-MART-POS-Offline-Android-APK.zip</strong> එක <strong>විතරක්</strong> extract කරන්න (.apk එක extract කරන්න එපා!).
                       </li>
                       <li>
-                        <strong>My Files → Downloads</strong> වලින් <strong>OD-MART-POS-Offline-2.9.24.apk</strong> tap කරන්න.
+                        <strong>My Files → Downloads</strong> වලින් <strong>OD-MART-POS-Offline-2.9.25.apk</strong> tap කරන්න.
                       </li>
                       <li>
                         <strong>Settings → Allow from this source</strong> ON කරලා <strong>Install</strong> button එක tap කරන්න.

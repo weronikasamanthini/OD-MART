@@ -24,7 +24,7 @@ jobs:
         run: npm install --no-save --legacy-peer-deps electron electron-builder
 
       - name: Set Electron metadata temporarily
-        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));const ev=JSON.parse(fs.readFileSync('node_modules/electron/package.json','utf8')).version;p.main='electron/main.cjs';p.version='2.9.24';p.description='OD MART POS Offline Desktop App';p.author='OD MART';p.devDependencies=Object.assign({},p.devDependencies,{electron:ev});fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('Electron version:',ev);"
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));const ev=JSON.parse(fs.readFileSync('node_modules/electron/package.json','utf8')).version;p.main='electron/main.cjs';p.version='2.9.25';p.description='OD MART POS Offline Desktop App';p.author='OD MART';p.devDependencies=Object.assign({},p.devDependencies,{electron:ev});fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('Electron version:',ev);"
 
       - name: Build Windows Setup Installer (.exe) & Portable (.exe)
         env:
@@ -103,13 +103,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.24.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.25.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: OD-MART-POS-Offline-Android-APK
-          path: android/app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.24.apk
+          path: android/app/build/outputs/apk/debug/OD-MART-POS-Offline-2.9.25.apk
           if-no-files-found: error
 
   build-offline-patch:
@@ -131,12 +131,12 @@ jobs:
       - name: Package lightweight patch ZIP
         run: |
           mkdir -p release-patch
-          (cd dist-offline && zip -r -9 ../release-patch/OD-MART-POS-Offline-PATCH-2.9.24.zip .)
-          ls -lh release-patch/OD-MART-POS-Offline-PATCH-2.9.24.zip
+          (cd dist-offline && zip -r -9 ../release-patch/OD-MART-POS-Offline-PATCH-2.9.25.zip .)
+          ls -lh release-patch/OD-MART-POS-Offline-PATCH-2.9.25.zip
 
       - name: Upload Offline Patch ZIP artifact
         uses: actions/upload-artifact@v4
         with:
           name: OD-MART-POS-Offline-PATCH-ZIP
-          path: release-patch/OD-MART-POS-Offline-PATCH-2.9.24.zip
+          path: release-patch/OD-MART-POS-Offline-PATCH-2.9.25.zip
           if-no-files-found: error

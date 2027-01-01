@@ -314,8 +314,8 @@ export const OfflinePatchModal: React.FC<OfflinePatchModalProps> = ({ isOpen, on
               <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <span>
                 {isSi
-                  ? 'මෙම පහසුකම ක්‍රියාත්මක වන්නේ නව v2.9.24 (හෝ ඊට පසු) Offline PC EXE / Android APK install කළ පසුවයි. එක් වරක් v2.9.24 install කළ පසු, ඉදිරියේදී කුඩා PATCH .zip file එකෙන්ම update කළ හැක.'
-                  : 'Install v2.9.24+ Offline PC EXE or Android APK once to enable lightweight PATCH .zip updates.'}
+                  ? 'මෙම පහසුකම ක්‍රියාත්මක වන්නේ නව v2.9.25 (හෝ ඊට පසු) Offline PC EXE / Android APK install කළ පසුවයි. එක් වරක් v2.9.25 install කළ පසු, ඉදිරියේදී කුඩා PATCH .zip file එකෙන්ම update කළ හැක.'
+                  : 'Install v2.9.25+ Offline PC EXE or Android APK once to enable lightweight PATCH .zip updates.'}
               </span>
             </div>
           ) : (

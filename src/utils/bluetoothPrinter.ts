@@ -1339,8 +1339,8 @@ export async function printViaWebBluetooth5805DD(
       success: false,
       message:
         language === 'si'
-          ? 'මෙම Offline App version එකේ DD5805 Bluetooth සම්බන්ධතාව සක්‍රීය කිරීමට නවතම v2.9.24 APK එක install කරන්න (හෝ Google Chrome මඟින් භාවිතා කරන්න).'
-          : 'To connect DD5805 Bluetooth directly in the offline app, please install the updated v2.9.24 APK (or use Google Chrome).',
+          ? 'මෙම Offline App version එකේ DD5805 Bluetooth සම්බන්ධතාව සක්‍රීය කිරීමට නවතම v2.9.25 APK එක install කරන්න (හෝ Google Chrome මඟින් භාවිතා කරන්න).'
+          : 'To connect DD5805 Bluetooth directly in the offline app, please install the updated v2.9.25 APK (or use Google Chrome).',
       isWebBluetoothAvailable: false,
     };
   }
@@ -1641,7 +1641,7 @@ export async function printSettlementViaWebBluetooth5805DD(
   if (typeof navigator === 'undefined' || !(navigator as any).bluetooth) {
     return {
       success: false,
-      message: 'මෙම Offline App version එකේ DD5805 Bluetooth සම්බන්ධතාව සක්‍රීය කිරීමට නවතම v2.9.24 APK එක install කරන්න (හෝ Chrome බ්‍රවුසරය භාවිතා කරන්න).',
+      message: 'මෙම Offline App version එකේ DD5805 Bluetooth සම්බන්ධතාව සක්‍රීය කිරීමට නවතම v2.9.25 APK එක install කරන්න (හෝ Chrome බ්‍රවුසරය භාවිතා කරන්න).',
       isWebBluetoothAvailable: false,
     };
   }

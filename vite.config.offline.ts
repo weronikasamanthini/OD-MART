@@ -13,12 +13,13 @@ import { defineConfig } from 'vite';
  */
 import fs from 'fs';
 
-const OFFLINE_PATCH_VERSION = '2.9.24';
+const OFFLINE_PATCH_VERSION = '2.9.25';
 
 export default defineConfig(() => {
   return {
     base: './',
     define: {
+      __OFFLINE_STANDALONE__: 'true',
       __APP_VERSION__: JSON.stringify(`${OFFLINE_PATCH_VERSION}-offline`),
       __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
       'import.meta.env.VITE_OFFLINE_ONLY': JSON.stringify('true'),

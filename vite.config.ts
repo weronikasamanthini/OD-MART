@@ -7,7 +7,8 @@ import {VitePWA} from 'vite-plugin-pwa';
 export default defineConfig(() => {
   return {
     define: {
-      __APP_VERSION__: JSON.stringify('2.9.24'),
+      __OFFLINE_STANDALONE__: 'false',
+      __APP_VERSION__: JSON.stringify('2.9.25'),
       __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
     },
     plugins: [
