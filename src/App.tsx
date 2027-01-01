@@ -23,7 +23,7 @@ import {
   isItemBelongingToStore,
   runOneTimeCrossStoreSanitizer,
 } from './utils/storage';
-import { syncWithServer, connectRealtimeSync, pushLocalBillsToServer, fetchAndApplyServerDatabase, pollLatestBillsFromServer, pollLatestOnlineOrdersFromServer, flushPendingStoreRegistrations, flushPendingPasswordSyncs, saveItemInstantly } from './utils/syncService';
+import { syncWithServer, connectRealtimeSync, pushLocalBillsToServer, fetchAndApplyServerDatabase, pollLatestBillsFromServer, pollLatestOnlineOrdersFromServer, flushPendingStoreRegistrations, flushPendingPasswordSyncs, flushPendingOrderStatusUpdates, isOrderHandledLocally, markOrderHandledLocally, saveItemInstantly } from './utils/syncService';
 import { playScanBeep, formatLKR } from './utils/barcodeDecoder';
 import { isOfflineStandaloneMode } from './utils/offlineMode';
 import { isSessionUnlocked, isAdminSessionUnlocked, lockApp, MASTER_DEVELOPER_PHONE } from './utils/security';
@@ -130,6 +130,16 @@ export default function App() {
       window.removeEventListener('storage', syncModel);
     };
   }, []);
+  const handleTogglePosModel = () => {
+    const next: 'classic' | 'grid' = isPosModel2Active ? 'classic' : 'grid';
+    setIsPosModel2Active(next === 'grid');
+    try {
+      localStorage.setItem('pos_dashboard_model_v1', next);
+    } catch {}
+    try {
+      window.dispatchEvent(new CustomEvent('sahanya_pos_dashboard_model_changed', { detail: { model: next } }));
+    } catch {}
+  };
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [isEmployeesOpen, setIsEmployeesOpen] = useState(false);
   const [isSuppliersOpen, setIsSuppliersOpen] = useState(false);
@@ -147,28 +157,36 @@ export default function App() {
   const [initialPrintOrderId, setInitialPrintOrderId] = useState<string | null>(null);
   const [incomingOnlineOrderAlert, setIncomingOnlineOrderAlert] = useState<OnlineOrder | null>(null);
   const acknowledgedOrderAlertIdsRef = useRef<Set<string>>((() => {
+    const merged = new Set<string>();
     try {
-      const raw = sessionStorage.getItem('sahanya_acked_order_alerts');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return new Set(parsed);
+      const rawLocal = localStorage.getItem('sahanya_acked_order_alerts');
+      if (rawLocal) {
+        const parsed = JSON.parse(rawLocal);
+        if (Array.isArray(parsed)) parsed.forEach((x) => typeof x === 'string' && merged.add(x));
+      }
+      const rawSess = sessionStorage.getItem('sahanya_acked_order_alerts');
+      if (rawSess) {
+        const parsed = JSON.parse(rawSess);
+        if (Array.isArray(parsed)) parsed.forEach((x) => typeof x === 'string' && merged.add(x));
       }
     } catch {}
-    return new Set<string>();
+    return merged;
   })());
   const markOrderAlertAcknowledged = (orderId?: string) => {
     if (!orderId) return;
     acknowledgedOrderAlertIdsRef.current.add(orderId);
+    const serialized = JSON.stringify(Array.from(acknowledgedOrderAlertIdsRef.current).slice(-300));
     try {
-      sessionStorage.setItem(
-        'sahanya_acked_order_alerts',
-        JSON.stringify(Array.from(acknowledgedOrderAlertIdsRef.current).slice(-100))
-      );
+      sessionStorage.setItem('sahanya_acked_order_alerts', serialized);
+      localStorage.setItem('sahanya_acked_order_alerts', serialized);
     } catch {}
   };
   const [heldBillsCount, setHeldBillsCount] = useState<number>(() => loadHeldBills(initialStorePhone()).length);
   const [pendingOnlineOrdersCount, setPendingOnlineOrdersCount] = useState<number>(
-    () => loadOnlineOrders(initialStorePhone()).filter((o) => o.status === 'pending').length
+    () =>
+      loadOnlineOrders(initialStorePhone()).filter(
+        (o) => o && o.status === 'pending' && !isOrderHandledLocally(o.id)
+      ).length
   );
   const [isBottomMenuOpen, setIsBottomMenuOpen] = useState(false);
   const [isTabOpenedFromMenu, setIsTabOpenedFromMenu] = useState(false);
@@ -351,10 +369,13 @@ export default function App() {
       const orders = loadOnlineOrders(activeStorePhone);
       orders.forEach((o) => {
         if (o && o.id && o.status !== 'pending') {
-          acknowledgedOrderAlertIdsRef.current.add(o.id);
+          markOrderHandledLocally(o.id);
+          markOrderAlertAcknowledged(o.id);
         }
       });
-      const pendingOrders = orders.filter((o) => o && o.status === 'pending');
+      const pendingOrders = orders.filter(
+        (o) => o && o.status === 'pending' && !isOrderHandledLocally(o.id)
+      );
       setPendingOnlineOrdersCount(pendingOrders.length);
       setIncomingOnlineOrderAlert((curr) => {
         if (curr) {
@@ -373,11 +394,26 @@ export default function App() {
         return;
       }
       const orders = loadOnlineOrders(activeStorePhone);
-      const pendingOrders = orders.filter((o) => o && o.status === 'pending');
+      orders.forEach((o) => {
+        if (o && o.id && o.status !== 'pending') {
+          markOrderHandledLocally(o.id);
+          markOrderAlertAcknowledged(o.id);
+        }
+      });
+      const pendingOrders = orders.filter(
+        (o) => o && o.status === 'pending' && !isOrderHandledLocally(o.id)
+      );
       setPendingOnlineOrdersCount(pendingOrders.length);
-      const newestOrder: OnlineOrder | undefined = detail?.order || pendingOrders[0];
-      if (newestOrder && newestOrder.status === 'pending') {
-        acknowledgedOrderAlertIdsRef.current.delete(newestOrder.id);
+      const candidateId: string | undefined = detail?.order?.id;
+      const newestOrder: OnlineOrder | undefined = candidateId
+        ? pendingOrders.find((o) => o.id === candidateId)
+        : pendingOrders[0];
+      if (
+        newestOrder &&
+        newestOrder.status === 'pending' &&
+        !isOrderHandledLocally(newestOrder.id) &&
+        !acknowledgedOrderAlertIdsRef.current.has(newestOrder.id)
+      ) {
         setIncomingOnlineOrderAlert(newestOrder);
         try {
           playScanBeep('success');
@@ -386,6 +422,7 @@ export default function App() {
     };
     const handleFocusRefresh = () => {
       syncOnlineOrdersCount();
+      flushPendingOrderStatusUpdates(activeStorePhone).catch(() => {});
       pollLatestOnlineOrdersFromServer(activeStorePhone).catch(() => {});
     };
     syncHeldCount();
@@ -717,6 +754,7 @@ export default function App() {
       if (p !== effectPhone) return;
       flushPendingStoreRegistrations().catch(() => {});
       flushPendingPasswordSyncs().catch(() => {});
+      flushPendingOrderStatusUpdates(p).catch(() => {});
       if (disconnectSSE) disconnectSSE();
       disconnectSSE = connectRealtimeSync(p);
       syncWithServer(p)
@@ -1172,6 +1210,8 @@ export default function App() {
           setIsExpensesOpen(true);
         }}
         onOpenBankTransactions={handleOpenBankTransactions}
+        isPosModel2Active={isPosModel2Active}
+        onTogglePosModel={handleTogglePosModel}
         onOpenShareApp={
           isMasterAdminAccount
             ? () => {

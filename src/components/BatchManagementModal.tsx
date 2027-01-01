@@ -14,7 +14,6 @@ import {
   Sparkles,
   Percent,
   TrendingUp,
-  Info,
   ShoppingBag,
 } from 'lucide-react';
 
@@ -833,25 +832,6 @@ export const BatchManagementModal: React.FC<BatchManagementModalProps> = ({
             ) : null}
           </div>
         )}
-
-        {/* FIFO Automatic Roll-over Guide */}
-        <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-[11px] text-slate-400 flex items-start gap-2">
-          <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
-          <div className="flex flex-col gap-1">
-            <span className="font-bold text-slate-200">
-              තොග අලෙවි කිරීමේ සහ ස්වයංක්‍රීය මාරුවීමේ නීතිය (FIFO Auto-Promotion):
-            </span>
-            <span>
-              1️⃣ පළමුව පැරණි මිල තොගය (ගෙවූ) අලෙවි වේ.
-              {' -> '}
-              2️⃣ එය අවසන් වූ පසු පැරණි තොගයේ නොමිලේ ලැබුණ තොගය පැරණි මිලටම අලෙවි වේ.
-              {' -> '}
-              3️⃣ එයද අවසන් වූ වහාම <strong>අලුත් තොගය 01</strong> ස්වයංක්‍රීයව අලුත් මිලටම <strong>පැරණි තොගය</strong> ලෙස නම් වේ.
-              {' -> '}
-              4️⃣ පසුපසින් ඇති අලුත් තොග (02, 03...) ඉදිරියට (01, 02...) මාරු වේ.
-            </span>
-          </div>
-        </div>
 
         {/* Online Store Visibility Toggle */}
         <label className="bg-sky-950/30 border border-sky-500/40 rounded-xl px-3 py-2 flex items-center justify-between gap-2 cursor-pointer select-none">

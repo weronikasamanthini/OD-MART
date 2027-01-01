@@ -14,6 +14,7 @@ import {
   getSriLankaDateTime,
   getActiveStorePhone,
   getEffectiveStorePhone,
+  cleanPhoneDigits,
   loadHeldBills,
   saveHeldBills,
   saveDraftCart,
@@ -88,7 +89,6 @@ import {
   User,
   Clock,
   Undo2,
-  LayoutGrid,
   QrCode,
   Upload,
   Landmark,
@@ -727,27 +727,59 @@ export const POSBilling: React.FC<POSBillingProps> = ({
       window.dispatchEvent(new CustomEvent('sahanya_pos_dashboard_model_changed', { detail: { model: next } }));
     } catch {}
   };
+  useEffect(() => {
+    const handleModelSync = (ev?: Event) => {
+      const detail = (ev as CustomEvent | undefined)?.detail;
+      if (detail?.model === 'grid' || detail?.model === 'classic') {
+        setPosDashboardModel(detail.model);
+        return;
+      }
+      try {
+        setPosDashboardModel(localStorage.getItem('pos_dashboard_model_v1') === 'grid' ? 'grid' : 'classic');
+      } catch {}
+    };
+    window.addEventListener('sahanya_pos_dashboard_model_changed', handleModelSync);
+    window.addEventListener('storage', handleModelSync);
+    return () => {
+      window.removeEventListener('sahanya_pos_dashboard_model_changed', handleModelSync);
+      window.removeEventListener('storage', handleModelSync);
+    };
+  }, []);
   const handleUpdateItemImage = (targetItem: Item, newImageUrl: string | null) => {
-    const effPhone = getEffectiveStorePhone(activeStorePhone || getActiveStorePhone());
+    const activeEffPhone = getEffectiveStorePhone(activeStorePhone || getActiveStorePhone());
+    const targetEffPhone = cleanPhoneDigits(targetItem.storePhone) || activeEffPhone;
     const nowIso = new Date().toISOString();
+    const targetBarcode = String(targetItem.barcode || '').trim();
+    const matchesTarget = (it: Item) =>
+      it.id === targetItem.id || (Boolean(targetBarcode) && String(it.barcode || '').trim() === targetBarcode);
+
+    const currentList = itemsRef.current;
     let updatedTarget: Item | null = null;
-    setItems((prev) => {
-      const next = prev.map((it) => {
-        if (it.id === targetItem.id || (Boolean(targetItem.barcode) && it.barcode === targetItem.barcode)) {
-          const copy: Item = { ...it, storePhone: effPhone, updatedAt: nowIso };
-          if (newImageUrl) copy.imageUrl = newImageUrl;
-          else delete copy.imageUrl;
-          updatedTarget = copy;
-          return copy;
-        }
-        return it;
-      });
-      saveItems(next, effPhone);
-      return next;
+    const nextItems = currentList.map((it) => {
+      if (matchesTarget(it)) {
+        const copy: Item = { ...it, storePhone: cleanPhoneDigits(it.storePhone) || activeEffPhone, updatedAt: nowIso };
+        if (newImageUrl) copy.imageUrl = newImageUrl;
+        else delete copy.imageUrl;
+        if (!updatedTarget) updatedTarget = copy;
+        return copy;
+      }
+      return it;
     });
+
+    if (!updatedTarget) {
+      const fallbackCopy: Item = { ...targetItem, storePhone: targetEffPhone, updatedAt: nowIso };
+      if (newImageUrl) fallbackCopy.imageUrl = newImageUrl;
+      else delete fallbackCopy.imageUrl;
+      updatedTarget = fallbackCopy;
+    } else {
+      itemsRef.current = nextItems;
+      saveItems(nextItems, activeEffPhone);
+      setItems(nextItems);
+    }
+
     setCart((prev) =>
       prev.map((ci) => {
-        if (ci.item.id === targetItem.id || (Boolean(targetItem.barcode) && ci.item.barcode === targetItem.barcode)) {
+        if (matchesTarget(ci.item)) {
           const copyItem: Item = { ...ci.item };
           if (newImageUrl) copyItem.imageUrl = newImageUrl;
           else delete copyItem.imageUrl;
@@ -756,9 +788,13 @@ export const POSBilling: React.FC<POSBillingProps> = ({
         return ci;
       })
     );
-    if (updatedTarget) {
-      saveItemInstantly(updatedTarget, effPhone).catch(() => {});
-    }
+
+    const serverPayload: Item = {
+      ...updatedTarget,
+      storePhone: targetEffPhone,
+      imageUrl: (newImageUrl ? newImageUrl : null) as unknown as string,
+    };
+    saveItemInstantly(serverPayload, targetEffPhone).catch(() => {});
   };
   const [restockModalItem, setRestockModalItem] = useState<Item | null>(null);
   const [restockQtyInput, setRestockQtyInput] = useState<string>('10');
@@ -3537,19 +3573,6 @@ export const POSBilling: React.FC<POSBillingProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    id="mobile-catalog-switch-to-model2-btn"
-                    onClick={() => {
-                      setShowProductList(false);
-                      switchPosDashboardModel('grid');
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-orange-50 text-neutral-900 border border-neutral-300 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap active:scale-95"
-                    title="සුදු Grid POS ආකෘතියට මාරු වන්න (Model 2)"
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5 text-orange-600" />
-                    <span>Model 2</span>
-                  </button>
-                  <button
-                    type="button"
                     id="mobile-catalog-top-camera-btn"
                     onClick={() => setIsCameraOpen(true)}
                     className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 shadow border border-emerald-400/70 cursor-pointer"
@@ -3873,17 +3896,6 @@ export const POSBilling: React.FC<POSBillingProps> = ({
                       <span>📦 තොග මිල</span>
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    id="pos-catalog-switch-to-model2-btn"
-                    onClick={() => switchPosDashboardModel('grid')}
-                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-orange-50 text-neutral-900 border border-neutral-300 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                    title="සුදු Grid POS ආකෘතියට මාරු වන්න (Model 2)"
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5 text-orange-600" />
-                    <span>Model 2</span>
-                  </button>
 
                   <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
                     <span>{t('itemsWord')}:</span>
@@ -4230,16 +4242,6 @@ export const POSBilling: React.FC<POSBillingProps> = ({
                   >
                     <Camera className="w-4 h-4 stroke-[2.5]" />
                   </button>
-                  <button
-                    type="button"
-                    id="mobile-full-bill-switch-to-model2-btn"
-                    onClick={() => switchPosDashboardModel('grid')}
-                    className="px-2 py-1.5 rounded-lg bg-white hover:bg-orange-50 text-neutral-900 border border-neutral-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
-                    title="සුදු Grid POS ආකෘතියට මාරු වන්න (Model 2)"
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5 text-orange-600" />
-                    <span>M2</span>
-                  </button>
                 </div>
 
                 <div className="flex items-center gap-1.5">
@@ -4379,18 +4381,6 @@ export const POSBilling: React.FC<POSBillingProps> = ({
                     <Camera className="w-4 h-4" />
                   </button>
                 </div>
-
-                {/* Switch to Model 2 (White Visual Grid POS) */}
-                <button
-                  id="pos-switch-to-model2-btn"
-                  type="button"
-                  onClick={() => switchPosDashboardModel('grid')}
-                  className="px-2.5 py-1.5 bg-white hover:bg-orange-50 text-neutral-900 border border-neutral-300 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0 transition-all cursor-pointer whitespace-nowrap"
-                  title="සුදු Grid POS ආකෘතියට මාරු වන්න (Model 2)"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5 text-orange-600" />
-                  <span>Model 2</span>
-                </button>
 
                 {/* Clear Cart Button */}
                 <button
@@ -4924,17 +4914,6 @@ export const POSBilling: React.FC<POSBillingProps> = ({
               >
                 <Camera className="w-6 h-6 stroke-[2.5] shrink-0" />
                 <span>{language === 'si' ? 'කැමරාවෙන් Scan කරන්න' : 'Scan Barcode'}</span>
-              </button>
-
-              <button
-                type="button"
-                id="mobile-top-switch-to-model2-btn"
-                onClick={() => switchPosDashboardModel('grid')}
-                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl bg-white hover:bg-orange-50 active:scale-[0.98] text-neutral-900 border border-neutral-300 text-xs sm:text-sm font-extrabold shadow-lg cursor-pointer transition-all whitespace-nowrap shrink-0"
-                title="සුදු Grid POS ආකෘතියට මාරු වන්න (Model 2)"
-              >
-                <LayoutGrid className="w-4 h-4 text-orange-600 shrink-0" />
-                <span>Model 2</span>
               </button>
 
               {latestIssuedBill && (

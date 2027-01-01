@@ -31,6 +31,8 @@ import {
   Loader2,
   Copy,
   Pencil,
+  LayoutGrid,
+  ImagePlus,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -85,6 +87,7 @@ import {
   isForeignBrandingForStore,
   isItemBelongingToStore,
   isMasterLogoPath,
+  isMasterStore,
   isSahanyaBrandingText,
   isSahanyaSeededItemLeak,
   isTestItem,
@@ -104,10 +107,25 @@ import {
   toggleStoreOnlineStoreOnServer,
   flushPendingStoreRegistrations,
   saveItemInstantly,
+  saveItemImagesBatch,
 } from '../utils/syncService';
 import { CameraScannerModal } from './CameraScannerModal';
 import { OdMartLogo } from './OdMartLogo';
 import { StoreBrandLogo } from './StoreBrandLogo';
+import { OnlineStoreModel2 } from './OnlineStoreModel2';
+import { ProductImagePickerModal } from './ProductImagePickerModal';
+import {
+  buildAutoImageQuery,
+  getCachedItemImageAcrossPartitions,
+  getEffectiveItemImage,
+  getFallbackImageTopic,
+  getFallbackProductSvgDataUrl,
+  isItemImageManualLocked,
+  normalizeProductImageUrl,
+  searchProductImagesApi,
+  setCachedItemImage,
+  setItemImageManualLock,
+} from '../utils/productImages';
 
 interface OnlineCartLine {
   product: OnlineCatalogProduct;
@@ -823,6 +841,7 @@ function mergeCatalogWithLocalStores(
         stockQuantity: availableToOrder,
         actualStockQuantity: actualStockQty,
         reservedPendingQuantity: pendingReserved,
+        imageUrl: getEffectiveItemImage(it, phone) || undefined,
       });
     }
 
@@ -846,15 +865,32 @@ function mergeCatalogWithLocalStores(
       : existingServerProds.length > 0
       ? existingServerProds
       : localEligibleProducts;
-    const cleanFinalProds = mergedStoreProds.map((p) => ({
-      ...p,
-      storePhone: phone,
-      storeName: storeName || storeNameSinhala,
-      storeNameSinhala: storeNameSinhala || storeName,
-      storeLogoUrl: logoUrl,
-      storeAddress: address,
-      storePhoneDisplay: displayPhone,
-    }));
+    const cleanFinalProds = mergedStoreProds.map((p) => {
+      const serverImg = normalizeProductImageUrl(p.imageUrl) || undefined;
+      const enrichedImg =
+        serverImg ||
+        getEffectiveItemImage(
+          {
+            id: p.id,
+            barcode: p.barcode,
+            nameSinhala: p.nameSinhala,
+            nameEnglish: p.nameEnglish,
+            imageUrl: p.imageUrl,
+          },
+          phone
+        ) ||
+        undefined;
+      return {
+        ...p,
+        storePhone: phone,
+        storeName: storeName || storeNameSinhala,
+        storeNameSinhala: storeNameSinhala || storeName,
+        storeLogoUrl: logoUrl,
+        storeAddress: address,
+        storePhoneDisplay: displayPhone,
+        ...(enrichedImg ? { imageUrl: enrichedImg } : {}),
+      };
+    });
     productsByStore.set(phone, cleanFinalProds);
 
     const storeStockQty =
@@ -986,6 +1022,19 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
   const { language } = useLanguage();
   const isSi = language === 'si';
   const cur = isSi ? 'රු.' : 'Rs.';
+  const [storeModel, setStoreModel] = useState<'grid' | 'classic'>(() => {
+    try {
+      return localStorage.getItem('online_store_model_v1') === 'classic' ? 'classic' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const switchStoreModel = (next: 'grid' | 'classic') => {
+    setStoreModel(next);
+    try {
+      localStorage.setItem('online_store_model_v1', next);
+    } catch {}
+  };
   const initialCatalog = useMemo(() => readCachedCatalog(), []);
   const [stores, setStores] = useState<OnlineCatalogStore[]>(initialCatalog.stores);
   const [products, setProducts] = useState<OnlineCatalogProduct[]>(initialCatalog.products);
@@ -1052,6 +1101,7 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
   const [submittingStorePhone, setSubmittingStorePhone] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [stockWarning, setStockWarning] = useState<string | null>(null);
+  const [brokenModel1Urls, setBrokenModel1Urls] = useState<Record<string, boolean>>({});
   const [confirmedOrders, setConfirmedOrders] = useState<OnlineOrder[] | null>(null);
 
   // Per-store independent payment states (Card details live strictly in memory — NEVER persisted)
@@ -1104,6 +1154,13 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
   const [newProdStockQty, setNewProdStockQty] = useState('10');
   const [newProdUnit, setNewProdUnit] = useState<ItemUnit>('pcs');
   const [newProdCategory, setNewProdCategory] = useState<ItemCategory>('Groceries & Other');
+  const [newProdImageUrl, setNewProdImageUrl] = useState<string | null>(null);
+  const [pickingForAddProduct, setPickingForAddProduct] = useState(false);
+  const [editingImageProduct, setEditingImageProduct] = useState<OnlineCatalogProduct | null>(null);
+  const [autoFetchingOnlineImages, setAutoFetchingOnlineImages] = useState(false);
+  const [autoFetchOnlineProgress, setAutoFetchOnlineProgress] = useState<{ done: number; total: number } | null>(null);
+  const autoFetchOnlineRunRef = useRef(false);
+  const syncedOnlineCachedKeysRef = useRef<Set<string>>(new Set());
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [addProductError, setAddProductError] = useState<string | null>(null);
   const [onlineCustomCategories, setOnlineCustomCategories] = useState<string[]>(() =>
@@ -1651,6 +1708,8 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
     setNewProdStockQty('10');
     setNewProdUnit('pcs');
     setNewProdCategory('Groceries & Other');
+    setNewProdImageUrl(null);
+    setPickingForAddProduct(false);
     setAddProductError(null);
     setOnlineCustomCategories(loadCustomCategories(currentPhone));
     setOnlineCustomUnits(loadCustomUnits(currentPhone));
@@ -1663,6 +1722,265 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
     setOnlineDimH('');
     setIsAddProductModalOpen(true);
   };
+
+  const toPickerItemFromProduct = (p: OnlineCatalogProduct): Item => ({
+    id: p.id,
+    barcode: p.barcode || '',
+    nameSinhala: p.nameSinhala,
+    nameEnglish: p.nameEnglish,
+    category: (p.category || 'Groceries & Other') as ItemCategory,
+    unit: (p.unit || 'pcs') as ItemUnit,
+    isWeighed: Boolean(p.isWeighed),
+    buyingPrice: 0,
+    sellingPrice: p.sellingPrice,
+    stockQuantity: p.stockQuantity,
+    minStockAlert: 5,
+    imageUrl: p.imageUrl,
+    storePhone: p.storePhone,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const isOwnOnlineProduct = (p: OnlineCatalogProduct) =>
+    isOwnerSession &&
+    Boolean(cleanPhoneDigits(currentPhone)) &&
+    (isMasterStore(currentPhone) || cleanPhoneDigits(p.storePhone) === cleanPhoneDigits(currentPhone));
+
+  const handleSaveOnlineProductImage = async (target: OnlineCatalogProduct, newUrl: string | null) => {
+    const prodPhone = cleanPhoneDigits(target.storePhone) || cleanPhoneDigits(currentPhone) || currentPhone;
+    const normalizedUrl = normalizeProductImageUrl(newUrl);
+    const nowIso = new Date().toISOString();
+    setItemImageManualLock(target.id, target.barcode, Boolean(normalizedUrl), prodPhone);
+    setCachedItemImage(target.id, target.barcode, normalizedUrl, prodPhone);
+    if (cleanPhoneDigits(currentPhone) && cleanPhoneDigits(currentPhone) !== prodPhone) {
+      setCachedItemImage(target.id, target.barcode, normalizedUrl, currentPhone);
+    }
+
+    if (normalizedUrl) {
+      setBrokenModel1Urls((prev) => {
+        if (!prev[normalizedUrl]) return prev;
+        const copy = { ...prev };
+        delete copy[normalizedUrl];
+        return copy;
+      });
+    }
+
+    setProducts((prev) =>
+      prev.map((p) => {
+        const sameStore = cleanPhoneDigits(p.storePhone) === cleanPhoneDigits(prodPhone);
+        const sameItem = p.id === target.id || (Boolean(target.barcode) && p.barcode === target.barcode);
+        if (!sameStore || !sameItem) return p;
+        const copy = { ...p };
+        if (normalizedUrl) copy.imageUrl = normalizedUrl;
+        else delete copy.imageUrl;
+        return copy;
+      })
+    );
+
+    const localList = loadItems(prodPhone);
+    if (localList.length > 0) {
+      const updatedLocal = localList.map((it) => {
+        if (it.id === target.id || (Boolean(target.barcode) && it.barcode === target.barcode)) {
+          const copy: Item = { ...it, storePhone: prodPhone, updatedAt: nowIso };
+          if (normalizedUrl) copy.imageUrl = normalizedUrl;
+          else delete copy.imageUrl;
+          return copy;
+        }
+        return it;
+      });
+      const saved = saveItems(updatedLocal, prodPhone);
+      if (cleanPhoneDigits(prodPhone) === cleanPhoneDigits(currentPhone)) {
+        onItemsUpdated?.(saved);
+      }
+    }
+
+    await saveItemImagesBatch(
+      [{ id: target.id, barcode: target.barcode, imageUrl: normalizedUrl }],
+      prodPhone
+    ).catch(() => false);
+    setEnableFeedback(
+      normalizedUrl
+        ? `✓ "${target.nameSinhala}" පින්තූරය Online Store වෙත සුරකින ලදී!`
+        : `✓ "${target.nameSinhala}" පින්තූරය ඉවත් කරන ලදී.`
+    );
+  };
+
+  const handleAutoFetchOnlineStoreImages = async () => {
+    if (!isOwnerSession || autoFetchOnlineRunRef.current) return;
+    const ownerClean = cleanPhoneDigits(currentPhone);
+    if (!ownerClean) return;
+    const canManageAll = isMasterStore(currentPhone);
+    const ownMissing = filteredProducts
+      .filter((p) => {
+        const prodPhone = cleanPhoneDigits(p.storePhone);
+        if (!canManageAll && prodPhone !== ownerClean) return false;
+        if (isItemImageManualLocked(p.id, p.barcode, prodPhone || ownerClean)) return false;
+        const direct = normalizeProductImageUrl(p.imageUrl);
+        if (direct && !brokenModel1Urls[direct]) return false;
+        const cached = getCachedItemImageAcrossPartitions(p.id, p.barcode, prodPhone || ownerClean);
+        if (cached && !brokenModel1Urls[cached]) return false;
+        return true;
+      })
+      .slice(0, 60);
+
+    if (ownMissing.length === 0) {
+      setEnableFeedback('✓ ඔබේ ආයතනයේ සියලු භාණ්ඩ සඳහා පින්තූර දැනටමත් ඇත.');
+      return;
+    }
+
+    autoFetchOnlineRunRef.current = true;
+    setAutoFetchingOnlineImages(true);
+    setAutoFetchOnlineProgress({ done: 0, total: ownMissing.length });
+
+    let done = 0;
+    let cursor = 0;
+    const foundByStore = new Map<string, Array<{ id?: string; barcode?: string; imageUrl: string | null }>>();
+    const foundByStoreAndId = new Map<string, string>();
+    const CONCURRENCY = 3;
+
+    const worker = async () => {
+      while (autoFetchOnlineRunRef.current) {
+        const idx = cursor++;
+        if (idx >= ownMissing.length) break;
+        const p = ownMissing[idx];
+        const targetPhone = cleanPhoneDigits(p.storePhone) || ownerClean;
+        if (isItemImageManualLocked(p.id, p.barcode, targetPhone)) {
+          done += 1;
+          setAutoFetchOnlineProgress({ done, total: ownMissing.length });
+          continue;
+        }
+        const fakeItem = toPickerItemFromProduct(p);
+        const q = buildAutoImageQuery(fakeItem);
+        const fb = getFallbackImageTopic(fakeItem);
+        const cands = await searchProductImagesApi(q, p.barcode, fb);
+        const url = normalizeProductImageUrl(cands[0]?.url);
+        if (url && !isItemImageManualLocked(p.id, p.barcode, targetPhone)) {
+          setCachedItemImage(p.id, p.barcode, url, targetPhone);
+          const arr = foundByStore.get(targetPhone) || [];
+          arr.push({ id: p.id, barcode: p.barcode, imageUrl: url });
+          foundByStore.set(targetPhone, arr);
+          foundByStoreAndId.set(`${targetPhone}::${p.id}`, url);
+        }
+        done += 1;
+        setAutoFetchOnlineProgress({ done, total: ownMissing.length });
+        await new Promise((r) => setTimeout(r, 60));
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, ownMissing.length) }, () => worker()));
+      if (foundByStoreAndId.size > 0) {
+        setProducts((prev) =>
+          prev.map((p) => {
+            const pPhone = cleanPhoneDigits(p.storePhone) || ownerClean;
+            const url = foundByStoreAndId.get(`${pPhone}::${p.id}`);
+            return url ? { ...p, imageUrl: url } : p;
+          })
+        );
+        const nowIso = new Date().toISOString();
+        for (const [targetPhone, batch] of foundByStore.entries()) {
+          const localList = loadItems(targetPhone);
+          if (localList.length > 0) {
+            const updatedLocal = localList.map((it) => {
+              const url = foundByStoreAndId.get(`${targetPhone}::${it.id}`);
+              return url ? { ...it, imageUrl: url, updatedAt: nowIso } : it;
+            });
+            const saved = saveItems(updatedLocal, targetPhone);
+            if (targetPhone === ownerClean) {
+              onItemsUpdated?.(saved);
+            }
+          }
+          await saveItemImagesBatch(batch, targetPhone).catch(() => false);
+        }
+        setEnableFeedback(`✓ භාණ්ඩ ${foundByStoreAndId.size} කට ස්වයංක්‍රීයව පින්තූර එක් කර Online Store වෙත සුරකින ලදී!`);
+      } else {
+        setEnableFeedback('ගැලපෙන පින්තූර සොයාගත නොහැකි විය. භාණ්ඩයේ Edit (✎) බොත්තමෙන් Upload කරන්න.');
+      }
+    } finally {
+      autoFetchOnlineRunRef.current = false;
+      setAutoFetchingOnlineImages(false);
+      setTimeout(() => setAutoFetchOnlineProgress(null), 1500);
+    }
+  };
+
+  // Backfill any locally cached or local-item-list product image URLs across partitions
+  // and sync them permanently to each product's real owning store on the server DB.
+  useEffect(() => {
+    if (!isOwnerSession || products.length === 0) return;
+    const ownerClean = cleanPhoneDigits(currentPhone);
+    if (!ownerClean) return;
+    const canManageAll = isMasterStore(currentPhone);
+
+    // Index local item-list images once per store phone involved
+    const localImgCache = new Map<string, { byId: Map<string, string>; byBc: Map<string, string> }>();
+    const getLocalIndex = (phone: string) => {
+      const existing = localImgCache.get(phone);
+      if (existing) return existing;
+      const byId = new Map<string, string>();
+      const byBc = new Map<string, string>();
+      try {
+        const list = loadItems(phone);
+        for (const it of list) {
+          const url = normalizeProductImageUrl(it?.imageUrl);
+          if (!url) continue;
+          if (it.id) byId.set(it.id, url);
+          const bc = String(it.barcode || '').trim().toLowerCase();
+          if (bc.length >= 4) byBc.set(bc, url);
+        }
+      } catch {
+        // ignore read error
+      }
+      const index = { byId, byBc };
+      localImgCache.set(phone, index);
+      return index;
+    };
+
+    const ownerIdx = getLocalIndex(ownerClean);
+    const batchesByStore = new Map<string, Array<{ id?: string; barcode?: string; imageUrl: string | null }>>();
+    const patchMap = new Map<string, string>();
+
+    for (const p of products) {
+      const prodPhone = cleanPhoneDigits(p.storePhone);
+      if (!prodPhone) continue;
+      if (!canManageAll && prodPhone !== ownerClean) continue;
+      if (normalizeProductImageUrl(p.imageUrl)) continue;
+
+      const bc = String(p.barcode || '').trim().toLowerCase();
+      const prodIdx = prodPhone === ownerClean ? ownerIdx : getLocalIndex(prodPhone);
+      const resolvedUrl =
+        getCachedItemImageAcrossPartitions(p.id, p.barcode, prodPhone) ||
+        prodIdx.byId.get(p.id) ||
+        (bc.length >= 4 ? prodIdx.byBc.get(bc) : undefined) ||
+        ownerIdx.byId.get(p.id) ||
+        (bc.length >= 4 ? ownerIdx.byBc.get(bc) : undefined) ||
+        null;
+
+      if (!resolvedUrl) continue;
+      const syncKey = `${prodPhone}::${p.id}::${resolvedUrl}`;
+      if (syncedOnlineCachedKeysRef.current.has(syncKey)) continue;
+      syncedOnlineCachedKeysRef.current.add(syncKey);
+
+      const batch = batchesByStore.get(prodPhone) || [];
+      batch.push({ id: p.id, barcode: p.barcode, imageUrl: resolvedUrl });
+      batchesByStore.set(prodPhone, batch);
+      patchMap.set(`${prodPhone}::${p.id}`, resolvedUrl);
+      setCachedItemImage(p.id, p.barcode, resolvedUrl, prodPhone);
+    }
+
+    if (patchMap.size > 0) {
+      setProducts((prev) =>
+        prev.map((p) => {
+          const prodPhone = cleanPhoneDigits(p.storePhone);
+          const url = patchMap.get(`${prodPhone}::${p.id}`);
+          return url && !normalizeProductImageUrl(p.imageUrl) ? { ...p, imageUrl: url } : p;
+        })
+      );
+      for (const [targetStorePhone, batch] of batchesByStore.entries()) {
+        if (batch.length > 0) {
+          void saveItemImagesBatch(batch, targetStorePhone);
+        }
+      }
+    }
+  }, [isOwnerSession, currentPhone, products]);
 
   const handleAddOnlineProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1724,9 +2042,14 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
         freeQuantity: 0,
         totalFreeReceived: 0,
         minStockAlert: 5,
+        ...(newProdImageUrl ? { imageUrl: newProdImageUrl } : {}),
         onlineAvailable: true,
         updatedAt: nowIso,
       };
+      if (newProdImageUrl) {
+        setCachedItemImage(newItem.id, newItem.barcode, newProdImageUrl, currentPhone);
+        setItemImageManualLock(newItem.id, newItem.barcode, true, currentPhone);
+      }
 
       const nextSettings: StoreSettings = {
         ...effectiveOwnerSettings,
@@ -1745,6 +2068,7 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
       setSelectedStorePhone((prev) => (prev === 'ALL' ? 'ALL' : currentPhone));
       setSelectedCategory('ALL');
       setSearchQuery('');
+      setNewProdImageUrl(null);
       setIsAddProductModalOpen(false);
       setEnableFeedback(
         publishRes.success
@@ -2548,12 +2872,83 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
     } catch {}
   };
 
-  const containerClass = isStandalone
-    ? 'min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans'
-    : 'fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col font-sans overflow-hidden';
+  const containerClass =
+    storeModel === 'grid'
+      ? isStandalone
+        ? 'min-h-screen bg-white text-neutral-800 flex flex-col font-sans'
+        : 'fixed inset-0 z-50 bg-white text-neutral-800 flex flex-col font-sans overflow-hidden'
+      : isStandalone
+      ? 'min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans'
+      : 'fixed inset-0 z-50 bg-slate-950 text-slate-100 flex flex-col font-sans overflow-hidden';
 
   return (
     <div id="online-store-view" className={containerClass}>
+      {storeModel === 'grid' ? (
+        <OnlineStoreModel2
+          isStandalone={isStandalone}
+          isSi={isSi}
+          language={language}
+          stores={stores}
+          products={products}
+          filteredProducts={filteredProducts}
+          categories={categories}
+          selectedStorePhone={selectedStorePhone}
+          canonicalSelectedStorePhone={canonicalSelectedStorePhone}
+          selectedStoreObj={selectedStoreObj}
+          selectedCategory={selectedCategory}
+          searchQuery={searchQuery}
+          loading={loading}
+          isRefreshing={isRefreshing}
+          error={error}
+          isBrowserOnline={isBrowserOnline}
+          isServerReachable={isServerReachable}
+          isOwnerSession={isOwnerSession}
+          ownerStorePhone={currentPhone}
+          canManageAllStoreImages={isOwnerSession && isMasterStore(currentPhone)}
+          myStoreIsOnline={myStoreIsOnline}
+          myStoreDisplayName={myStoreDisplayName}
+          myEligibleItemCount={myEligibleItemCount}
+          myValidLocalItemsCount={myValidLocalItems.length}
+          enablingMyStore={enablingMyStore}
+          enableFeedback={enableFeedback}
+          stockWarning={stockWarning}
+          confirmedOrders={confirmedOrders}
+          isCartOpen={isCartOpen}
+          cart={cart}
+          cartItemCount={cartItemCount}
+          cartTotalAmount={cartTotalAmount}
+          groupedCartByStore={groupedCartByStore}
+          storeByPhoneMap={storeByPhoneMap}
+          deferredInstallPrompt={deferredInstallPrompt}
+          onClose={onClose}
+          onSwitchToModel1={() => switchStoreModel('classic')}
+          onOpenAddProductModal={openAddProductModal}
+          onEditProductImage={(prod) => setEditingImageProduct(prod)}
+          onAutoFetchImages={() => void handleAutoFetchOnlineStoreImages()}
+          autoFetchingImages={autoFetchingOnlineImages}
+          autoFetchProgress={autoFetchOnlineProgress}
+          onOpenStock={onOpenStock}
+          onOpenShopLogin={onOpenShopLogin}
+          onEnableMyStore={handleEnableMyStoreForOnline}
+          onRefresh={() => fetchCatalog(!isStandalone, stores.length > 0 || products.length > 0)}
+          onInstallStandalone={handleInstallStandalone}
+          onOpenCart={() => setIsCartOpen(true)}
+          onClearConfirmedOrders={() => setConfirmedOrders(null)}
+          onPrintCustomerOrder={handlePrintCustomerOrder}
+          onSearchChange={setSearchQuery}
+          onSelectStore={setSelectedStorePhone}
+          onSelectCategory={setSelectedCategory}
+          onDismissStockWarning={() => setStockWarning(null)}
+          onAddToCart={addToCart}
+          onUpdateCartQty={updateCartQty}
+          onSetCartQtyExact={setCartQtyExact}
+          getCartKey={getCartKey}
+          getCartQuantity={getCartQuantity}
+          getProductPricingDetails={getProductPricingDetails}
+          isStoreCurrentlyOnline={isStoreCurrentlyOnline}
+        />
+      ) : (
+      <>
       {/* Top Bar (3 clean zones: Brand · Quick Controls · Primary Cart CTA) */}
       <header className="bg-slate-950 border-b border-slate-800 sticky top-0 z-30">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
@@ -2614,6 +3009,17 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
                 <span className="hidden sm:inline">Install App</span>
               </button>
             )}
+
+            <button
+              type="button"
+              id="online-store-switch-model2-btn"
+              onClick={() => switchStoreModel('grid')}
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-lg bg-white hover:bg-orange-50 border border-neutral-300 text-neutral-900 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              title="සුදු Grid Online Store ආකෘතියට මාරු වන්න (Model 2)"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-orange-600" />
+              <span className="hidden sm:inline">Model 2</span>
+            </button>
 
             <button
               type="button"
@@ -3165,6 +3571,63 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
                         </div>
                       </div>
 
+                      {/* Product Thumbnail Image (matches POS Model 2 product images) */}
+                      {(() => {
+                        const directImg = normalizeProductImageUrl(product.imageUrl);
+                        const effectiveImg =
+                          directImg && !brokenModel1Urls[directImg]
+                            ? directImg
+                            : (() => {
+                                const cached = getEffectiveItemImage(
+                                  {
+                                    id: product.id,
+                                    barcode: product.barcode,
+                                    nameSinhala: product.nameSinhala,
+                                    nameEnglish: product.nameEnglish,
+                                    imageUrl: product.imageUrl,
+                                  },
+                                  product.storePhone
+                                );
+                                return cached && !brokenModel1Urls[cached] ? cached : null;
+                              })();
+                        const displaySrc =
+                          effectiveImg ||
+                          getFallbackProductSvgDataUrl({
+                            nameSinhala: product.nameSinhala,
+                            nameEnglish: product.nameEnglish,
+                            category: product.category as ItemCategory,
+                          });
+                        return (
+                          <div className="relative w-full h-36 rounded-lg bg-white border border-slate-700/60 flex items-center justify-center p-2 overflow-hidden">
+                            <img
+                              src={displaySrc}
+                              alt={getLocalizedItemName(product, language)}
+                              referrerPolicy="no-referrer"
+                              loading="lazy"
+                              onError={() => {
+                                if (effectiveImg && !brokenModel1Urls[effectiveImg]) {
+                                  setBrokenModel1Urls((prev) => ({ ...prev, [effectiveImg]: true }));
+                                }
+                              }}
+                              className="w-full h-full object-contain"
+                            />
+                            {isOwnOnlineProduct(product) && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingImageProduct(product);
+                                }}
+                                title="පින්තූරය එක් කරන්න / වෙනස් කරන්න (Edit Image)"
+                                className="absolute top-1.5 right-1.5 z-10 w-7 h-7 rounded-md bg-white/95 border border-neutral-300 text-neutral-700 hover:text-orange-600 hover:border-orange-400 flex items-center justify-center shadow-sm cursor-pointer transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {/* Product title */}
                       <div>
                         <h3 className="text-base font-semibold text-white leading-snug line-clamp-2">
@@ -3355,6 +3818,8 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
             <span className="font-mono tabular-nums">Rs. {formatLKR(cartTotalAmount)}</span>
           </button>
         </div>
+      )}
+      </>
       )}
 
       {/* Slide-Over Cart & Multi-Store Separate Bills Checkout Drawer */}
@@ -5130,6 +5595,47 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
                 </div>
               )}
 
+              {/* Product Image Picker */}
+              <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center gap-3">
+                <div className="w-14 h-14 rounded-lg bg-white border border-slate-700 flex items-center justify-center overflow-hidden shrink-0 p-1">
+                  {newProdImageUrl ? (
+                    <img
+                      src={newProdImageUrl}
+                      alt={newProdNameSi || 'Product'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <ImagePlus className="w-6 h-6 text-neutral-400" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="text-xs font-semibold text-slate-200">
+                    භාණ්ඩයේ පින්තූරය (Product Image)
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      id="online-add-pick-image-btn"
+                      onClick={() => setPickingForAddProduct(true)}
+                      className="px-2.5 py-1 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>{newProdImageUrl ? 'වෙනස් කරන්න' : 'Upload / Search'}</span>
+                    </button>
+                    {newProdImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewProdImageUrl(null)}
+                        className="px-2 py-1 rounded-md bg-slate-800 hover:bg-rose-950 text-rose-300 text-[11px] font-semibold cursor-pointer"
+                      >
+                        ඉවත් කරන්න
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-400">
                 සටහන: මෙහි භාණ්ඩ එක් කිරීමේදී බාර්කෝඩ් අංකයක් අවශ්‍ය නොවේ. සුරැකූ විගස ඔබේ ආයතනය හා භාණ්ඩය Online Store හි දිස්වේ.
               </div>
@@ -5161,6 +5667,45 @@ export const OnlineStoreView: React.FC<OnlineStoreViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Product Image Picker Modal (Edit existing online store item image) */}
+      {editingImageProduct && (
+        <ProductImagePickerModal
+          item={toPickerItemFromProduct(editingImageProduct)}
+          onSaveImage={(_item, newUrl) => {
+            void handleSaveOnlineProductImage(editingImageProduct, newUrl);
+            setEditingImageProduct(null);
+          }}
+          onClose={() => setEditingImageProduct(null)}
+        />
+      )}
+
+      {/* Product Image Picker Modal (Pick image when adding a new product in Online Store) */}
+      {pickingForAddProduct && (
+        <ProductImagePickerModal
+          item={{
+            id: 'new-online-prod',
+            barcode: '',
+            nameSinhala: newProdNameSi.trim() || 'භාණ්ඩය',
+            nameEnglish: newProdNameEn.trim(),
+            category: newProdCategory,
+            unit: newProdUnit,
+            isWeighed: newProdUnit === 'kg' || newProdUnit === 'g',
+            buyingPrice: 0,
+            sellingPrice: parseFloat(newProdRetailPrice) || 0,
+            stockQuantity: parseFloat(newProdStockQty) || 0,
+            minStockAlert: 5,
+            imageUrl: newProdImageUrl || undefined,
+            updatedAt: new Date().toISOString(),
+          }}
+          onSaveImage={(_item, newUrl) => {
+            setNewProdImageUrl(newUrl);
+            setPickingForAddProduct(false);
+          }}
+          onClose={() => setPickingForAddProduct(false)}
+        />
+      )}
+
       {/* QR Camera Scanner Modal for scanning shop QR codes */}
       <CameraScannerModal
         isOpen={Boolean(activeQrScannerStorePhone)}

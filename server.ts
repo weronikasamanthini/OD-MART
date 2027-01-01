@@ -3124,7 +3124,17 @@ async function startServer() {
       if (item.barcode) {
         item.barcode = sanitizeConcatenatedBarcode(item.barcode);
       }
-      const normalizedItem = {
+      const rawImageUrl = typeof item.imageUrl === "string" ? item.imageUrl.trim() : "";
+      const wantsRemoveImage = item.imageUrl === null || item.imageUrl === "";
+      const normalizedRawImg = rawImageUrl.startsWith("//") ? `https:${rawImageUrl}` : rawImageUrl;
+      const validImageUrl =
+        normalizedRawImg &&
+        !normalizedRawImg.includes("sahanya_logo") &&
+        /^(https?:\/\/|data:image\/|\/)/i.test(normalizedRawImg)
+          ? normalizedRawImg
+          : undefined;
+
+      const normalizedItem: any = {
         ...item,
         storePhone: phone,
         buyingPrice: Number(item.buyingPrice) || 0,
@@ -3133,6 +3143,13 @@ async function startServer() {
         minStockAlert: Number(item.minStockAlert) || 5,
         updatedAt: new Date().toISOString(),
       };
+      if (wantsRemoveImage) {
+        delete normalizedItem.imageUrl;
+      } else if (validImageUrl) {
+        normalizedItem.imageUrl = validImageUrl;
+      } else {
+        delete normalizedItem.imageUrl;
+      }
 
       // Ensure added/updated item is un-deleted from db.deletedItemIds
       const itemBcLower = (normalizedItem.barcode || "").trim().toLowerCase();
@@ -3151,10 +3168,14 @@ async function startServer() {
         const itBarcode = (it.barcode || "").trim().toLowerCase();
         if ((normalizedItem.id && it.id === normalizedItem.id) || (itemBcLower && itBarcode && itemBcLower === itBarcode)) {
           found = true;
-          return {
+          const merged: any = {
             ...it,
             ...normalizedItem,
           };
+          if (wantsRemoveImage) {
+            delete merged.imageUrl;
+          }
+          return merged;
         }
         return it;
       });
@@ -3180,6 +3201,83 @@ async function startServer() {
     } catch (e: any) {
       console.error("Instant save-item error:", e);
       res.status(500).json({ success: false, error: e.message || "Save item failed" });
+    }
+  });
+
+  // Batch save item images endpoint - syncs Model 2 product images to server DB & Online Stores in one request
+  app.post("/api/sync/save-item-images", (req, res) => {
+    try {
+      const { phone: rawPhone, images } = req.body || {};
+      const cleaned = cleanPhoneNumber(rawPhone);
+      if (!cleaned) {
+        return res.status(400).json({ success: false, error: "Store phone is required" });
+      }
+      if (!Array.isArray(images) || images.length === 0) {
+        return res.json({ success: true, phone: cleaned, updatedCount: 0 });
+      }
+      const phone = getEffectiveDatabasePhone(cleaned);
+      markStoreHeartbeat(phone);
+      const db = readServerDatabase(phone);
+      const items = Array.isArray(db.items) ? db.items : [];
+      if (items.length === 0) {
+        return res.json({ success: true, phone, updatedCount: 0 });
+      }
+
+      const byId = new Map<string, string | null>();
+      const byBarcode = new Map<string, string | null>();
+      for (const entry of images.slice(0, 1000)) {
+        if (!entry || typeof entry !== "object") continue;
+        const rawUrl = entry.imageUrl;
+        let sanitized: string | null | undefined;
+        if (rawUrl === null || rawUrl === "") {
+          sanitized = null;
+        } else if (typeof rawUrl === "string") {
+          const trimmed = rawUrl.trim();
+          const norm = trimmed.startsWith("//") ? `https:${trimmed}` : trimmed;
+          if (norm && !norm.includes("sahanya_logo") && /^(https?:\/\/|data:image\/|\/)/i.test(norm)) {
+            sanitized = norm;
+          }
+        }
+        if (sanitized === undefined) continue;
+        const idKey = String(entry.id || "").trim();
+        const bcKey = String(entry.barcode || "").trim().toLowerCase();
+        if (idKey) byId.set(idKey, sanitized);
+        if (bcKey) byBarcode.set(bcKey, sanitized);
+      }
+
+      let updatedCount = 0;
+      const nowIso = new Date().toISOString();
+      const updatedItems = items.map((it: any) => {
+        if (!it || !isItemBelongingToStoreServer(it, phone)) return it;
+        const idKey = String(it.id || "").trim();
+        const bcKey = String(it.barcode || "").trim().toLowerCase();
+        const hasId = idKey && byId.has(idKey);
+        const hasBc = bcKey && byBarcode.has(bcKey);
+        if (!hasId && !hasBc) return it;
+        const nextUrl = hasId ? byId.get(idKey) : byBarcode.get(bcKey);
+        const currentUrl = typeof it.imageUrl === "string" && it.imageUrl.trim() ? it.imageUrl.trim() : null;
+        if (nextUrl === currentUrl) return it;
+        updatedCount += 1;
+        const copy: any = { ...it, storePhone: phone, updatedAt: nowIso };
+        if (nextUrl) copy.imageUrl = nextUrl;
+        else delete copy.imageUrl;
+        return copy;
+      });
+
+      if (updatedCount > 0) {
+        db.items = updatedItems;
+        db.lastSyncedAt = nowIso;
+        writeServerDatabase(db, phone);
+        broadcastDatabaseUpdate(phone, db);
+        if (db?.settings?.enableOnlineStore !== false) {
+          broadcastOnlineCatalogUpdate();
+        }
+      }
+
+      res.json({ success: true, phone, updatedCount });
+    } catch (e: any) {
+      console.error("Batch save-item-images error:", e);
+      res.status(500).json({ success: false, error: e.message || "Batch save item images failed" });
     }
   });
 
@@ -6261,6 +6359,10 @@ async function startServer() {
               stockQuantity: availableToOrder,
               actualStockQuantity: actualStockQty,
               reservedPendingQuantity: pendingReserved,
+              imageUrl:
+                typeof it.imageUrl === "string" && it.imageUrl.trim()
+                  ? it.imageUrl.trim()
+                  : undefined,
             };
             storeProducts.push(safeProduct);
             products.push(safeProduct);
@@ -6903,6 +7005,9 @@ async function startServer() {
         return tb - ta;
       });
       const pendingCount = orders.filter((o: any) => o && o.status === "pending").length;
+      res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      res.set("Pragma", "no-cache");
+      res.set("Expires", "0");
       res.json({
         success: true,
         phone,
@@ -6948,11 +7053,20 @@ async function startServer() {
 
       const slNow = getSriLankaServerDateTime();
       const prevOrder = db.orders[idx];
+      const getRank = (st?: string): number => {
+        if (st === "completed" || st === "cancelled") return 2;
+        if (st === "confirmed") return 1;
+        return 0;
+      };
 
       // Printing a pending order automatically confirms it!
       let nextStatus = requestedStatus || prevOrder.status;
       if (markPrinted && prevOrder.status === "pending" && !requestedStatus) {
         nextStatus = "confirmed";
+      }
+      // Strictly monotonic: never allow downgrading an accepted/completed/cancelled order back to pending (or lower rank)
+      if (getRank(nextStatus) < getRank(prevOrder.status)) {
+        nextStatus = prevOrder.status;
       }
 
       let changedItems: any[] = [];

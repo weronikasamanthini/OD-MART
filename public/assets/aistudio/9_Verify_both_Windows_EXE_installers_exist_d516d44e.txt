@@ -1,0 +1,21 @@
+﻿2026-12-28T17:11:46.1685976Z ##[group]Run Write-Host "=== release-offline contents ==="
+2026-12-28T17:11:46.1686408Z [36;1mWrite-Host "=== release-offline contents ==="[0m
+2026-12-28T17:11:46.1686707Z [36;1mGet-ChildItem -Path release-offline | Select-Object Name, Length[0m
+2026-12-28T17:11:46.1687174Z [36;1m$setup = Get-ChildItem -Path release-offline -Filter "OD-MART-POS-Offline-SETUP-*.exe" -ErrorAction SilentlyContinue[0m
+2026-12-28T17:11:46.1687708Z [36;1m$portable = Get-ChildItem -Path release-offline -Filter "OD-MART-POS-Offline-PORTABLE-*.exe" -ErrorAction SilentlyContinue[0m
+2026-12-28T17:11:46.1688115Z [36;1mif (-not $setup) { throw "SETUP installer .exe was not generated!" }[0m
+2026-12-28T17:11:46.1688420Z [36;1mif (-not $portable) { throw "PORTABLE .exe was not generated!" }[0m
+2026-12-28T17:11:46.1745740Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T17:11:46.1746000Z ##[endgroup]
+2026-12-28T17:11:46.4146410Z === release-offline contents ===
+2026-12-28T17:11:46.4370793Z 
+2026-12-28T17:11:46.4460525Z [32;1mName                                         [0m[32;1m Length[0m
+2026-12-28T17:11:46.4461078Z [32;1m----                                         [0m [32;1m------[0m
+2026-12-28T17:11:46.4461442Z .icon-ico                                     
+2026-12-28T17:11:46.4461780Z win-unpacked                                  
+2026-12-28T17:11:46.4461996Z builder-debug.yml                             6267
+2026-12-28T17:11:46.4462243Z latest.yml                                    370
+2026-12-28T17:11:46.4462630Z OD-MART-POS-Offline-PORTABLE-2.9.22.exe       125825625
+2026-12-28T17:11:46.4462946Z OD-MART-POS-Offline-SETUP-2.9.22.exe          142386391
+2026-12-28T17:11:46.4463186Z OD-MART-POS-Offline-SETUP-2.9.22.exe.blockmap 150016
+2026-12-28T17:11:46.4463331Z 

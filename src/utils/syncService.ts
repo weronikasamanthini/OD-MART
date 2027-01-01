@@ -473,10 +473,107 @@ const inFlightSyncPromisesByPhone = new Map<string, Promise<any>>();
 const pendingResyncPhones = new Set<string>();
 const lastProcessedSseTimestampByPhone = new Map<string, number>();
 
+const HANDLED_ONLINE_ORDER_IDS_KEY = 'sahanya_handled_online_order_ids_v1';
+const PENDING_ORDER_STATUS_QUEUE_KEY = 'sahanya_pending_order_status_queue_v1';
+
+interface PendingOrderStatusUpdate {
+  phone: string;
+  orderId: string;
+  status?: OnlineOrderStatus;
+  convertedBillId?: string;
+  markPrinted?: boolean;
+  billPrintedAt?: string;
+  completedBill?: Bill;
+  deviceId: string;
+  sessionId: string;
+  updatedAt: string;
+}
+
+function getHandledOrderIdsSet(): Set<string> {
+  try {
+    if (typeof localStorage === 'undefined') return new Set<string>();
+    const raw = localStorage.getItem(HANDLED_ONLINE_ORDER_IDS_KEY);
+    if (!raw) return new Set<string>();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set<string>(parsed.filter((x) => typeof x === 'string')) : new Set<string>();
+  } catch {
+    return new Set<string>();
+  }
+}
+
+export function isOrderHandledLocally(orderId?: string): boolean {
+  if (!orderId) return false;
+  return getHandledOrderIdsSet().has(orderId);
+}
+
+export function markOrderHandledLocally(orderId?: string): void {
+  if (!orderId) return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const set = getHandledOrderIdsSet();
+    if (set.has(orderId)) return;
+    set.add(orderId);
+    const trimmed = Array.from(set).slice(-600);
+    localStorage.setItem(HANDLED_ONLINE_ORDER_IDS_KEY, JSON.stringify(trimmed));
+  } catch {}
+}
+
+function loadPendingOrderStatusQueue(): PendingOrderStatusUpdate[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(PENDING_ORDER_STATUS_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePendingOrderStatusQueue(queue: PendingOrderStatusUpdate[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(PENDING_ORDER_STATUS_QUEUE_KEY, JSON.stringify(queue.slice(-200)));
+  } catch {}
+}
+
 function getOrderStatusRank(status?: OnlineOrderStatus | string): number {
   if (status === 'completed' || status === 'cancelled') return 2;
   if (status === 'confirmed') return 1;
   return 0;
+}
+
+function enqueuePendingOrderStatusUpdate(entry: PendingOrderStatusUpdate): void {
+  const queue = loadPendingOrderStatusQueue();
+  const idx = queue.findIndex(
+    (q) => q && q.orderId === entry.orderId && cleanPhoneDigits(q.phone) === cleanPhoneDigits(entry.phone)
+  );
+  if (idx >= 0) {
+    const prev = queue[idx];
+    const prevRank = getOrderStatusRank(prev.status);
+    const nextRank = getOrderStatusRank(entry.status);
+    queue[idx] = {
+      ...prev,
+      ...entry,
+      status: nextRank >= prevRank ? entry.status || prev.status : prev.status,
+      markPrinted: Boolean(prev.markPrinted || entry.markPrinted),
+      billPrintedAt: entry.billPrintedAt || prev.billPrintedAt,
+      convertedBillId: entry.convertedBillId || prev.convertedBillId,
+      completedBill: entry.completedBill || prev.completedBill,
+    };
+  } else {
+    queue.push(entry);
+  }
+  savePendingOrderStatusQueue(queue);
+}
+
+function removePendingOrderStatusUpdate(phone: string, orderId: string): void {
+  const cleanP = cleanPhoneDigits(phone);
+  const queue = loadPendingOrderStatusQueue();
+  const next = queue.filter((q) => !(q && q.orderId === orderId && cleanPhoneDigits(q.phone) === cleanP));
+  if (next.length !== queue.length) {
+    savePendingOrderStatusQueue(next);
+  }
 }
 
 export function mergeAndSaveIncomingOrders(
@@ -487,17 +584,27 @@ export function mergeAndSaveIncomingOrders(
   const phone = cleanPhoneDigits(targetPhone || getActiveStorePhone());
   const effectivePhone = getEffectiveStorePhone(phone);
   const existing = loadOnlineOrders(phone);
+  const handledSet = getHandledOrderIdsSet();
   const prevMap = new Map<string, OnlineOrder>();
   existing.forEach((o) => {
-    if (o && o.id) prevMap.set(o.id, o);
+    if (o && o.id) {
+      prevMap.set(o.id, o);
+      if (o.status !== 'pending') handledSet.add(o.id);
+    }
   });
 
   const mergedMap = new Map<string, OnlineOrder>();
   existing.forEach((o) => {
     if (o && o.id) mergedMap.set(o.id, o);
   });
+
+  let newlyHandledIds = false;
   (Array.isArray(incomingOrders) ? incomingOrders : []).forEach((inc) => {
     if (!inc || !inc.id) return;
+    if (inc.status !== 'pending' && !handledSet.has(inc.id)) {
+      handledSet.add(inc.id);
+      newlyHandledIds = true;
+    }
     const prev = mergedMap.get(inc.id);
     if (!prev) {
       mergedMap.set(inc.id, inc);
@@ -508,8 +615,7 @@ export function mergeAndSaveIncomingOrders(
     const prevTs = prev.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
     const incTs = inc.updatedAt ? new Date(inc.updatedAt).getTime() : 0;
 
-    // Never allow a lower-rank local status (e.g. stale 'pending') to block a progressed status ('confirmed'/'completed'/'cancelled').
-    // Only preserve local optimistic state if local rank is strictly higher, or same rank with strictly newer timestamp.
+    // Never allow a lower-rank local or incoming status (e.g. stale 'pending') to revert a progressed status ('confirmed'/'completed'/'cancelled').
     if (prevRank > incRank || (prevRank === incRank && prevTs > 0 && incTs > 0 && prevTs > incTs && prev.status !== inc.status)) {
       return;
     }
@@ -523,6 +629,12 @@ export function mergeAndSaveIncomingOrders(
     });
   });
 
+  if (newlyHandledIds) {
+    try {
+      localStorage.setItem(HANDLED_ONLINE_ORDER_IDS_KEY, JSON.stringify(Array.from(handledSet).slice(-600)));
+    } catch {}
+  }
+
   const merged = Array.from(mergedMap.values()).sort((a: OnlineOrder, b: OnlineOrder) => {
     const ta = new Date(a?.createdAt || a?.date || 0).getTime();
     const tb = new Date(b?.createdAt || b?.date || 0).getTime();
@@ -530,7 +642,7 @@ export function mergeAndSaveIncomingOrders(
   });
 
   const newPendingOrders = merged.filter(
-    (o) => o && o.id && o.status === 'pending' && !prevMap.has(o.id)
+    (o) => o && o.id && o.status === 'pending' && !prevMap.has(o.id) && !handledSet.has(o.id)
   );
 
   const changed =
@@ -814,7 +926,7 @@ export function connectRealtimeSync(phoneOverride?: string): () => void {
             }
           });
           mergeAndSaveIncomingOrders([incomingOrder], cleanPhone, {
-            notifyOnNewPending: payload.type === 'order_created' || incomingOrder.status === 'pending',
+            notifyOnNewPending: payload.type === 'order_created' && incomingOrder.status === 'pending',
             forceSave: true,
           });
           if (patchedItems || payload.bill) {
@@ -1117,13 +1229,70 @@ export function connectRealtimeSync(phoneOverride?: string): () => void {
  * Fast lightweight poll for newly placed Online Orders on the backend server.
  * Immediately updates local storage and fires notification events if new pending orders arrived.
  */
+let isFlushingOrderStatuses = false;
+
+export async function flushPendingOrderStatusUpdates(targetPhone?: string): Promise<void> {
+  if (isFlushingOrderStatuses) return;
+  if (isOfflineStandaloneMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+  const queue = loadPendingOrderStatusQueue();
+  if (queue.length === 0) return;
+
+  const filterPhone = targetPhone ? cleanPhoneDigits(targetPhone) : '';
+  const targets = filterPhone
+    ? queue.filter((q) => cleanPhoneDigits(q.phone) === filterPhone)
+    : queue;
+  if (targets.length === 0) return;
+
+  isFlushingOrderStatuses = true;
+  try {
+    for (const entry of targets) {
+      try {
+        const res = await fetch('/api/online-store/order-status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: entry.phone,
+            orderId: entry.orderId,
+            deviceId: entry.deviceId,
+            sessionId: entry.sessionId,
+            ...(entry.status ? { status: entry.status } : {}),
+            ...(entry.convertedBillId ? { convertedBillId: entry.convertedBillId } : {}),
+            ...(entry.markPrinted ? { markPrinted: true } : {}),
+            ...(entry.billPrintedAt ? { billPrintedAt: entry.billPrintedAt } : {}),
+            ...(entry.completedBill ? { completedBill: entry.completedBill } : {}),
+          }),
+        });
+        if (!res.ok) {
+          if (res.status === 404 || res.status === 400) {
+            removePendingOrderStatusUpdate(entry.phone, entry.orderId);
+          }
+          continue;
+        }
+        const data = await res.json();
+        if (data?.success && data.order) {
+          removePendingOrderStatusUpdate(entry.phone, entry.orderId);
+          mergeAndSaveIncomingOrders([data.order], entry.phone, {
+            notifyOnNewPending: false,
+            forceSave: true,
+          });
+        }
+      } catch {
+        // Keep queued for next retry
+      }
+    }
+  } finally {
+    isFlushingOrderStatuses = false;
+  }
+}
+
 export async function pollLatestOnlineOrdersFromServer(targetPhone?: string): Promise<OnlineOrder[]> {
   if (isOfflineStandaloneMode() || (typeof navigator !== 'undefined' && !navigator.onLine)) return [];
   const phone = cleanPhoneDigits(targetPhone || getActiveStorePhone());
   if (!phone) return [];
 
   try {
-    const res = await fetch(`/api/online-store/store-orders?phone=${encodeURIComponent(phone)}`, {
+    await flushPendingOrderStatusUpdates(phone);
+    const res = await fetch(`/api/online-store/store-orders?phone=${encodeURIComponent(phone)}&_t=${Date.now()}`, {
       cache: 'no-store',
       headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' },
     });
@@ -1965,6 +2134,39 @@ export async function saveItemInstantly(item: Item, targetPhone?: string): Promi
 }
 
 /**
+ * Batch-saves item images to the server database so Model 2 product images appear in Online Stores across all devices.
+ */
+export async function saveItemImagesBatch(
+  images: Array<{ id?: string; barcode?: string; imageUrl: string | null }>,
+  targetPhone?: string
+): Promise<boolean> {
+  if (isOfflineStandaloneMode() || !Array.isArray(images) || images.length === 0) return false;
+  try {
+    const phone = cleanPhoneDigits(targetPhone || getActiveStorePhone());
+    if (!phone) return false;
+    const response = await fetch('/api/sync/save-item-images', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phone,
+        images,
+      }),
+    });
+    const resData = await response.json();
+    if (resData?.success) {
+      if ((resData.updatedCount || 0) > 0) {
+        updateStatus({ lastSyncedAt: new Date().toISOString(), serverOnline: true, error: null });
+      }
+      return true;
+    }
+    return false;
+  } catch (err) {
+    console.warn('Batch item image sync failed:', err);
+    return false;
+  }
+}
+
+/**
  * Instantly saves an entire items list (e.g. after restock or batch import) directly to server database.
  */
 export async function saveAllItemsInstantly(items: Item[], targetPhone?: string): Promise<boolean> {
@@ -2364,8 +2566,10 @@ export async function fetchStoreOnlineOrders(targetPhone?: string): Promise<Onli
   const phone = cleanPhoneDigits(targetPhone || getActiveStorePhone());
   if (!phone) return [];
   try {
-    const res = await fetch(`/api/online-store/store-orders?phone=${encodeURIComponent(phone)}`, {
+    await flushPendingOrderStatusUpdates(phone);
+    const res = await fetch(`/api/online-store/store-orders?phone=${encodeURIComponent(phone)}&_t=${Date.now()}`, {
       cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' },
     });
     const data = await res.json();
     if (data?.success && Array.isArray(data.orders)) {
@@ -2380,6 +2584,7 @@ export async function fetchStoreOnlineOrders(targetPhone?: string): Promise<Onli
 
 /**
  * Updates online order status for a specific store on server and locally
+ * Automatically queues the update for background retry if offline or the request fails.
  */
 export async function updateOnlineOrderStatusOnServer(
   orderId: string,
@@ -2391,6 +2596,25 @@ export async function updateOnlineOrderStatusOnServer(
   const phone = cleanPhoneDigits(targetPhone || getActiveStorePhone());
   const deviceId = getDeviceId();
   const sessionId = getSessionInstanceId();
+  const nowIso = new Date().toISOString();
+
+  if (status && status !== 'pending') {
+    markOrderHandledLocally(orderId);
+  }
+
+  const queueEntry: PendingOrderStatusUpdate = {
+    phone,
+    orderId,
+    deviceId,
+    sessionId,
+    updatedAt: nowIso,
+    ...(status ? { status } : {}),
+    ...(convertedBillId ? { convertedBillId } : {}),
+    ...(options?.markPrinted ? { markPrinted: true } : {}),
+    ...(options?.billPrintedAt ? { billPrintedAt: options.billPrintedAt } : {}),
+    ...(options?.completedBill ? { completedBill: options.completedBill } : {}),
+  };
+
   try {
     const res = await fetch('/api/online-store/order-status', {
       method: 'POST',
@@ -2407,8 +2631,18 @@ export async function updateOnlineOrderStatusOnServer(
         ...(options?.completedBill ? { completedBill: options.completedBill } : {}),
       }),
     });
+    if (!res.ok) {
+      if (res.status !== 404 && res.status !== 400) {
+        enqueuePendingOrderStatusUpdate(queueEntry);
+      }
+      return null;
+    }
     const data = await res.json();
     if (data?.success && data.order) {
+      removePendingOrderStatusUpdate(phone, orderId);
+      if (data.order.status && data.order.status !== 'pending') {
+        markOrderHandledLocally(orderId);
+      }
       withSuppressedStorageSync(() => {
         if (Array.isArray(data.updatedItems) && data.updatedItems.length > 0) {
           applyUpdatedItemsDeltaLocally(data.updatedItems, phone);
@@ -2428,8 +2662,10 @@ export async function updateOnlineOrderStatusOnServer(
       });
       return data.order;
     }
+    enqueuePendingOrderStatusUpdate(queueEntry);
   } catch (err) {
-    console.warn('Failed to update order status on server:', err);
+    console.warn('Failed to update order status on server (queued for retry):', err);
+    enqueuePendingOrderStatusUpdate(queueEntry);
   }
   return null;
 }

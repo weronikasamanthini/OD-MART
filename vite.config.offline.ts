@@ -15,7 +15,7 @@ export default defineConfig(() => {
   return {
     base: './',
     define: {
-      __APP_VERSION__: JSON.stringify('2.9.22-offline'),
+      __APP_VERSION__: JSON.stringify('2.9.23-offline'),
       __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
       'import.meta.env.VITE_OFFLINE_ONLY': JSON.stringify('true'),
     },

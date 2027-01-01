@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StoreSettings, Bill, Item } from '../types';
 import { StoreBrandLogo } from './StoreBrandLogo';
-import { ShoppingCart, Boxes, Receipt, Tag, Globe, Lock, Smartphone, Users, Truck, Wallet, Landmark, Clock, ArrowRight, ArrowLeft, Banknote, Plus, Share2, Store, ShoppingBag, PackageCheck, Camera, Keyboard, Zap, X } from 'lucide-react';
+import { ShoppingCart, Boxes, Receipt, Tag, Globe, Lock, Smartphone, Users, Truck, Wallet, Landmark, Clock, ArrowRight, ArrowLeft, Banknote, Plus, Share2, Store, ShoppingBag, PackageCheck, Camera, Keyboard, Zap, X, LayoutGrid, LayoutList, Search } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { getCurrentUser, isMasterStore, cleanPhoneDigits } from '../utils/storage';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -32,6 +32,8 @@ interface NavbarProps {
   onOpenCameraScan?: () => void;
   isSinhalaKeyboardOpen?: boolean;
   onToggleSinhalaKeyboard?: () => void;
+  isPosModel2Active?: boolean;
+  onTogglePosModel?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -59,11 +61,55 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenCameraScan,
   isSinhalaKeyboardOpen = false,
   onToggleSinhalaKeyboard,
+  isPosModel2Active = false,
+  onTogglePosModel,
 }) => {
   const { language, toggleLanguage, t } = useLanguage();
   const [isMobileShortcutsOpen, setIsMobileShortcutsOpen] = useState(false);
+  const [model2Search, setModel2Search] = useState('');
+  const [model2PriceType, setModel2PriceType] = useState<'retail' | 'wholesale'>('retail');
   const currentUser = getCurrentUser();
   const lowStockCount = items.filter((i) => i.stockQuantity <= i.minStockAlert).length;
+
+  useEffect(() => {
+    const onStateSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ priceType?: 'retail' | 'wholesale'; searchText?: string }>).detail;
+      if (detail?.priceType === 'retail' || detail?.priceType === 'wholesale') {
+        setModel2PriceType((prev) => (prev === detail.priceType ? prev : detail.priceType!));
+      }
+      if (typeof detail?.searchText === 'string') {
+        setModel2Search((prev) => (prev === detail.searchText ? prev : detail.searchText!));
+      }
+    };
+    window.addEventListener('sahanya_pos_model2_state_sync', onStateSync);
+    return () => {
+      window.removeEventListener('sahanya_pos_model2_state_sync', onStateSync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'pos' && isPosModel2Active) {
+      window.dispatchEvent(new CustomEvent('sahanya_pos_model2_request_sync'));
+    }
+  }, [activeTab, isPosModel2Active]);
+
+  const handleModel2SearchChange = (value: string) => {
+    setModel2Search(value);
+    window.dispatchEvent(new CustomEvent('sahanya_pos_model2_search_change', { detail: { value } }));
+  };
+
+  const handleModel2SearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = model2Search.trim();
+    if (!q) return;
+    window.dispatchEvent(new CustomEvent('sahanya_pos_model2_search_submit', { detail: { value: q } }));
+    setModel2Search('');
+  };
+
+  const handleModel2PriceType = (priceType: 'retail' | 'wholesale') => {
+    setModel2PriceType(priceType);
+    window.dispatchEvent(new CustomEvent('sahanya_pos_model2_price_type_change', { detail: { priceType } }));
+  };
 
   const getActiveTabTitle = () => {
     switch (activeTab) {
@@ -345,23 +391,176 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {/* Mobile Shortcut Button (POS only) — groups Held Bills, Next Bill, Debt/Suppliers, Language, Expenses, Bank */}
-          {activeTab === 'pos' && (
+          {/* POS Model Switch Button (right next to Bank button on POS top bar) */}
+          {activeTab === 'pos' && onTogglePosModel && (
             <button
               type="button"
-              id="navbar-mobile-shortcuts-btn"
-              onClick={() => setIsMobileShortcutsOpen((prev) => !prev)}
-              className="inline-flex md:hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-amber-300 border border-amber-500/60 text-xs font-bold shadow-md transition-all cursor-pointer whitespace-nowrap"
-              title={language === 'si' ? 'ඉක්මන් බොත්තම් (Shortcuts)' : 'POS Shortcuts'}
+              id="navbar-pos-model-btn"
+              onClick={onTogglePosModel}
+              className={`hidden md:flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 shadow-md shadow-slate-950 cursor-pointer whitespace-nowrap ${
+                isPosModel2Active
+                  ? 'bg-neutral-800 hover:bg-neutral-900 border-neutral-600 text-white'
+                  : 'bg-white hover:bg-orange-50 border-neutral-300 text-neutral-900'
+              }`}
+              title={
+                isPosModel2Active
+                  ? 'පෙර POS ආකෘතියට මාරු වන්න (Model 1)'
+                  : 'සුදු Grid POS ආකෘතියට මාරු වන්න (Model 2)'
+              }
             >
-              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>Shortcut</span>
-              {heldBillsCount > 0 && (
-                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 font-mono text-[10px] font-black flex items-center justify-center">
-                  {heldBillsCount}
-                </span>
+              {isPosModel2Active ? (
+                <>
+                  <LayoutList className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-[11px]">Model 1</span>
+                </>
+              ) : (
+                <>
+                  <LayoutGrid className="w-3.5 h-3.5 text-orange-600" />
+                  <span className="text-[11px]">Model 2</span>
+                </>
               )}
             </button>
+          )}
+
+          {/* POS Model 2 Desktop Controls (Search + Retail/Wholesale in front of Model button — NO Scan icon on PC) */}
+          {activeTab === 'pos' && isPosModel2Active && (
+            <div className="hidden md:flex items-center gap-1.5 lg:gap-2">
+              <form onSubmit={handleModel2SearchSubmit} className="relative w-48 lg:w-60 xl:w-72">
+                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="navbar-pos-model2-search-desktop"
+                  type="text"
+                  value={model2Search}
+                  onChange={(e) => handleModel2SearchChange(e.target.value)}
+                  placeholder={language === 'si' ? 'භාණ්ඩය සොයන්න හෝ Barcode...' : 'Search item or scan barcode...'}
+                  className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-neutral-300 bg-white text-neutral-900 placeholder-neutral-400 focus:outline-none focus:border-orange-500"
+                />
+                {model2Search && (
+                  <button
+                    type="button"
+                    onClick={() => handleModel2SearchChange('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </form>
+
+              <div className="flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-700 shrink-0">
+                <button
+                  type="button"
+                  id="navbar-pos-model2-retail-desktop"
+                  onClick={() => handleModel2PriceType('retail')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                    model2PriceType === 'retail'
+                      ? 'bg-orange-500 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  සිල්ලර
+                </button>
+                <button
+                  type="button"
+                  id="navbar-pos-model2-wholesale-desktop"
+                  onClick={() => handleModel2PriceType('wholesale')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                    model2PriceType === 'wholesale'
+                      ? 'bg-orange-500 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  තොග
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Mobile Shortcut Button + Model 2 Controls (Search, Scan kept, Retail/Wholesale right next to Shortcut) */}
+          {activeTab === 'pos' && (
+            <div className={`flex md:hidden items-center gap-1.5 flex-wrap ${isPosModel2Active ? 'w-full' : ''}`}>
+              <button
+                type="button"
+                id="navbar-mobile-shortcuts-btn"
+                onClick={() => setIsMobileShortcutsOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-amber-300 border border-amber-500/60 text-xs font-bold shadow-md transition-all cursor-pointer whitespace-nowrap shrink-0"
+                title={language === 'si' ? 'ඉක්මන් බොත්තම් (Shortcuts)' : 'POS Shortcuts'}
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>Shortcut</span>
+                {heldBillsCount > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 font-mono text-[10px] font-black flex items-center justify-center">
+                    {heldBillsCount}
+                  </span>
+                )}
+              </button>
+
+              {isPosModel2Active && (
+                <>
+                  {onOpenCameraScan && (
+                    <button
+                      type="button"
+                      id="navbar-pos-model2-scan-mobile"
+                      onClick={onOpenCameraScan}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-orange-400/70 bg-white hover:bg-orange-50 active:scale-95 text-neutral-800 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                      title="Camera Barcode Scanner"
+                    >
+                      <Camera className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                      <span>Scan</span>
+                    </button>
+                  )}
+
+                  <div className="flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-700 shrink-0">
+                    <button
+                      type="button"
+                      id="navbar-pos-model2-retail-mobile"
+                      onClick={() => handleModel2PriceType('retail')}
+                      className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                        model2PriceType === 'retail'
+                          ? 'bg-orange-500 text-white shadow-sm'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      සිල්ලර
+                    </button>
+                    <button
+                      type="button"
+                      id="navbar-pos-model2-wholesale-mobile"
+                      onClick={() => handleModel2PriceType('wholesale')}
+                      className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                        model2PriceType === 'wholesale'
+                          ? 'bg-orange-500 text-white shadow-sm'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      තොග
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleModel2SearchSubmit} className="relative flex-1 min-w-[200px]">
+                    <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="navbar-pos-model2-search-mobile"
+                      type="text"
+                      value={model2Search}
+                      onChange={(e) => handleModel2SearchChange(e.target.value)}
+                      placeholder={language === 'si' ? 'භාණ්ඩය සොයන්න හෝ Barcode...' : 'Search item or scan barcode...'}
+                      className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-neutral-300 bg-white text-neutral-900 placeholder-neutral-400 focus:outline-none focus:border-orange-500"
+                    />
+                    {model2Search && (
+                      <button
+                        type="button"
+                        onClick={() => handleModel2SearchChange('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                        aria-label="Clear search"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </form>
+                </>
+              )}
+            </div>
           )}
 
           {/* Mobile Red Add Items to Bill Button (POS only) */}
@@ -574,6 +773,34 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="text-xs font-bold">
                   {language === 'si' ? 'බැංකු ගනුදෙනු' : 'Bank'}
                 </span>
+              </button>
+            )}
+
+            {onTogglePosModel && (
+              <button
+                type="button"
+                id="mobile-shortcut-pos-model-btn"
+                onClick={() => {
+                  setIsMobileShortcutsOpen(false);
+                  onTogglePosModel();
+                }}
+                className={`p-3 rounded-xl border text-left flex flex-col gap-1.5 active:scale-95 transition-all cursor-pointer ${
+                  isPosModel2Active
+                    ? 'bg-neutral-800 hover:bg-neutral-700 border-neutral-600 text-white'
+                    : 'bg-white hover:bg-orange-50 border-neutral-300 text-neutral-900'
+                }`}
+              >
+                {isPosModel2Active ? (
+                  <>
+                    <LayoutList className="w-5 h-5 text-emerald-400" />
+                    <span className="text-xs font-bold">Model 1</span>
+                  </>
+                ) : (
+                  <>
+                    <LayoutGrid className="w-5 h-5 text-orange-600" />
+                    <span className="text-xs font-bold">Model 2</span>
+                  </>
+                )}
               </button>
             )}
           </div>

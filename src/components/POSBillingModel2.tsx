@@ -4,18 +4,23 @@ import { formatLKR } from '../utils/barcodeDecoder';
 import { getLocalizedItemName } from '../utils/bluetoothPrinter';
 import {
   buildAutoImageQuery,
+  getCachedItemImageAcrossPartitions,
   getEffectiveItemImage,
   getFallbackImageTopic,
   getFallbackProductSvgDataUrl,
+  isItemImageManualLocked,
   markAutoImageTried,
+  normalizeProductImageUrl,
   searchProductImagesApi,
   setCachedItemImage,
+  setItemImageManualLock,
   wasAutoImageTriedRecently,
 } from '../utils/productImages';
+import { cleanPhoneDigits, getActiveStorePhone } from '../utils/storage';
+import { saveItemImagesBatch } from '../utils/syncService';
 import { ProductImagePickerModal } from './ProductImagePickerModal';
 import {
   Search,
-  Camera,
   Plus,
   Minus,
   Trash2,
@@ -28,7 +33,6 @@ import {
   Clock,
   Tag,
   ImagePlus,
-  LayoutList,
   Loader2,
   Pencil,
   Check,
@@ -100,7 +104,6 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
   onSwitchToModel1,
   onAddItemToCart,
   onBarcodeSubmit,
-  onOpenCamera,
   onUpdateCartQty,
   onRemoveCartItem,
   onEditCartItem,
@@ -146,8 +149,9 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
   const [autoFetchProgress, setAutoFetchProgress] = useState<{ done: number; total: number } | null>(null);
   const [editingQtyIdx, setEditingQtyIdx] = useState<Record<number, string>>({});
   const [visibleLimit, setVisibleLimit] = useState(60);
-  const searchRef = useRef<HTMLInputElement>(null);
   const autoRunRef = useRef(false);
+  const syncedCachedKeysRef = useRef<Set<string>>(new Set());
+  const searchSubmitRef = useRef<(raw: string) => void>(() => {});
 
   const getName = (it?: Partial<Item> | null) => getLocalizedItemName(it, language);
 
@@ -186,8 +190,34 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
     }
   }, [cart.length]);
 
+  // Backfill any cached or local Model 2 images to each item's real owning store DB on server so Online Stores show them immediately
+  useEffect(() => {
+    if (!items || items.length === 0) return;
+    const batchesByStore = new Map<string, Array<{ id?: string; barcode?: string; imageUrl: string | null }>>();
+    const activePhone = cleanPhoneDigits(getActiveStorePhone()) || getActiveStorePhone();
+    for (const it of items) {
+      if (!it) continue;
+      const targetPhone = cleanPhoneDigits(it.storePhone) || activePhone;
+      const resolvedUrl =
+        normalizeProductImageUrl(it.imageUrl) ||
+        getCachedItemImageAcrossPartitions(it.id, it.barcode, targetPhone);
+      if (!resolvedUrl) continue;
+      const syncKey = `${targetPhone}::${it.id}::${resolvedUrl}`;
+      if (syncedCachedKeysRef.current.has(syncKey)) continue;
+      syncedCachedKeysRef.current.add(syncKey);
+      const batch = batchesByStore.get(targetPhone) || [];
+      batch.push({ id: it.id, barcode: it.barcode, imageUrl: resolvedUrl });
+      batchesByStore.set(targetPhone, batch);
+    }
+    for (const [targetPhone, batch] of batchesByStore.entries()) {
+      if (batch.length > 0) {
+        void saveItemImagesBatch(batch, targetPhone);
+      }
+    }
+  }, [items]);
+
   const resolveImgSrc = (it: Item) => {
-    const eff = getEffectiveItemImage(it);
+    const eff = getEffectiveItemImage(it, it.storePhone);
     if (eff && !brokenUrls[eff]) return eff;
     return getFallbackProductSvgDataUrl(it);
   };
@@ -198,7 +228,8 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
     const pool = onlyMissingForce ? filteredItems : visibleItems;
     const targets = pool
       .filter((it) => {
-        const eff = getEffectiveItemImage(it);
+        if (isItemImageManualLocked(it.id, it.barcode, it.storePhone)) return false;
+        const eff = getEffectiveItemImage(it, it.storePhone);
         if (eff && !brokenUrls[eff]) return false;
         if (!onlyMissingForce && wasAutoImageTriedRecently(it.id)) return false;
         return Boolean(
@@ -217,6 +248,8 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
 
     let done = 0;
     let cursor = 0;
+    const activePhone = cleanPhoneDigits(getActiveStorePhone()) || getActiveStorePhone();
+    const foundByStore = new Map<string, Array<{ id?: string; barcode?: string; imageUrl: string | null }>>();
     const CONCURRENCY = 3;
 
     const worker = async () => {
@@ -224,13 +257,23 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
         const idx = cursor++;
         if (idx >= targets.length) break;
         const it = targets[idx];
+        if (isItemImageManualLocked(it.id, it.barcode, it.storePhone)) {
+          done += 1;
+          setAutoFetchProgress({ done, total: targets.length });
+          continue;
+        }
         markAutoImageTried(it.id);
         const q = buildAutoImageQuery(it);
         const fb = getFallbackImageTopic(it);
         const cands = await searchProductImagesApi(q, it.barcode, fb);
-        if (cands.length > 0 && cands[0]?.url) {
-          setCachedItemImage(it.id, it.barcode, cands[0].url);
-          onUpdateItemImage(it, cands[0].url);
+        const url = normalizeProductImageUrl(cands[0]?.url);
+        const targetPhone = cleanPhoneDigits(it.storePhone) || activePhone;
+        if (url && !isItemImageManualLocked(it.id, it.barcode, targetPhone)) {
+          setCachedItemImage(it.id, it.barcode, url, targetPhone);
+          const batch = foundByStore.get(targetPhone) || [];
+          batch.push({ id: it.id, barcode: it.barcode, imageUrl: url });
+          foundByStore.set(targetPhone, batch);
+          onUpdateItemImage(it, url);
         }
         done += 1;
         setAutoFetchProgress({ done, total: targets.length });
@@ -242,6 +285,11 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
       await Promise.all(
         Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker())
       );
+      for (const [targetPhone, batch] of foundByStore.entries()) {
+        if (batch.length > 0) {
+          void saveItemImagesBatch(batch, targetPhone);
+        }
+      }
     } finally {
       autoRunRef.current = false;
       setAutoFetching(false);
@@ -253,7 +301,12 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
   const visibleMissingKey = useMemo(
     () =>
       visibleItems
-        .filter((it) => !getEffectiveItemImage(it) && !wasAutoImageTriedRecently(it.id))
+        .filter(
+          (it) =>
+            !isItemImageManualLocked(it.id, it.barcode, it.storePhone) &&
+            !getEffectiveItemImage(it, it.storePhone) &&
+            !wasAutoImageTriedRecently(it.id)
+        )
         .map((it) => it.id)
         .slice(0, 60)
         .join(','),
@@ -277,9 +330,8 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
     };
   }, []);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = searchText.trim();
+  const executeSearchSubmit = (raw: string) => {
+    const q = raw.trim();
     if (!q) return;
     const exactBc = items.find((it) => String(it.barcode || '').trim().toLowerCase() === q.toLowerCase());
     if (exactBc) {
@@ -295,6 +347,53 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
     onBarcodeSubmit(q);
     setSearchText('');
   };
+
+  searchSubmitRef.current = executeSearchSubmit;
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('sahanya_pos_model2_state_sync', {
+        detail: { priceType: billingPriceType, searchText },
+      })
+    );
+  }, [billingPriceType, searchText]);
+
+  useEffect(() => {
+    const onSearchChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ value?: string }>).detail;
+      const next = typeof detail?.value === 'string' ? detail.value : '';
+      setSearchText((prev) => (prev === next ? prev : next));
+    };
+    const onSearchSubmit = (e: Event) => {
+      const detail = (e as CustomEvent<{ value?: string }>).detail;
+      const raw = typeof detail?.value === 'string' ? detail.value : '';
+      searchSubmitRef.current(raw);
+    };
+    const onPriceTypeChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ priceType?: 'retail' | 'wholesale' }>).detail;
+      if (detail?.priceType === 'retail' || detail?.priceType === 'wholesale') {
+        onSwitchPriceType(detail.priceType);
+      }
+    };
+    const onRequestSync = () => {
+      window.dispatchEvent(
+        new CustomEvent('sahanya_pos_model2_state_sync', {
+          detail: { priceType: billingPriceType, searchText },
+        })
+      );
+    };
+
+    window.addEventListener('sahanya_pos_model2_search_change', onSearchChange);
+    window.addEventListener('sahanya_pos_model2_search_submit', onSearchSubmit);
+    window.addEventListener('sahanya_pos_model2_price_type_change', onPriceTypeChange);
+    window.addEventListener('sahanya_pos_model2_request_sync', onRequestSync);
+    return () => {
+      window.removeEventListener('sahanya_pos_model2_search_change', onSearchChange);
+      window.removeEventListener('sahanya_pos_model2_search_submit', onSearchSubmit);
+      window.removeEventListener('sahanya_pos_model2_price_type_change', onPriceTypeChange);
+      window.removeEventListener('sahanya_pos_model2_request_sync', onRequestSync);
+    };
+  }, [billingPriceType, onSwitchPriceType, searchText]);
 
   const handlePayNowClick = () => {
     if (cart.length === 0) return;
@@ -644,123 +743,52 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
     <div className="bg-white text-neutral-800 w-full h-[calc(100dvh-64px)] lg:h-[calc(100vh-68px)] min-h-[500px] flex flex-col lg:flex-row overflow-hidden border-t border-neutral-200">
       {/* LEFT SIDE: White Product Grid (5 square icons per row on desktop, 2 on phones) */}
       <div className="flex-1 min-w-0 flex flex-col bg-white h-full overflow-hidden">
-        {/* Compact Top Controls */}
-        <div className="px-2.5 sm:px-3 py-2 sm:py-2.5 border-b border-neutral-200 bg-white flex flex-col gap-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {/* Search & Barcode */}
-            <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-[140px]">
-              <Search className="w-4 h-4 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchRef}
-                id="pos-model2-search-input"
-                type="text"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder={language === 'si' ? 'භාණ්ඩය සොයන්න හෝ Barcode...' : 'Search item or scan barcode...'}
-                className="w-full pl-8 pr-8 py-2 text-xs sm:text-sm rounded-lg border border-neutral-300 bg-white text-neutral-800 placeholder-neutral-400 focus:outline-none focus:border-orange-500"
-              />
-              {searchText && (
-                <button
-                  type="button"
-                  onClick={() => setSearchText('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </form>
-
-            {/* Camera Scan */}
-            <button
-              type="button"
-              onClick={onOpenCamera}
-              className="px-2.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              title="Camera Barcode Scanner"
-            >
-              <Camera className="w-4 h-4 text-orange-600" />
-              <span className="hidden sm:inline">Scan</span>
-            </button>
-
-            {/* Retail / Wholesale Toggle */}
-            <div className="flex items-center p-0.5 rounded-lg bg-neutral-100 border border-neutral-200 shrink-0">
-              <button
-                type="button"
-                onClick={() => onSwitchPriceType('retail')}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
-                  billingPriceType === 'retail'
-                    ? 'bg-white text-orange-600 shadow-sm border border-neutral-200'
-                    : 'text-neutral-600 hover:text-neutral-900'
-                }`}
-              >
-                සිල්ලර
-              </button>
-              <button
-                type="button"
-                onClick={() => onSwitchPriceType('wholesale')}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
-                  billingPriceType === 'wholesale'
-                    ? 'bg-white text-orange-600 shadow-sm border border-neutral-200'
-                    : 'text-neutral-600 hover:text-neutral-900'
-                }`}
-              >
-                තොග
-              </button>
+        {/* Compact Top Controls (Search, Scan & Retail/Wholesale live in Navbar) */}
+        <div className="px-2.5 sm:px-3 py-2 border-b border-neutral-200 bg-white flex flex-col gap-2 shrink-0">
+          {/* Category Filter Tabs + Count + Auto Image */}
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin">
+              {categories.map((cat) => {
+                const active = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat)}
+                    className={`px-3 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                    }`}
+                  >
+                    {cat === 'All' ? (language === 'si' ? 'සියල්ල' : 'All') : cat}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Auto Fetch Product Images */}
-            <button
-              type="button"
-              id="pos-model2-auto-image-btn"
-              disabled={autoFetching}
-              onClick={() => runAutoImageFetch(true)}
-              className="px-2.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-orange-50 hover:border-orange-400 text-neutral-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-70"
-              title="භාණ්ඩ සඳහා ස්වයංක්‍රීයව පින්තූර එක් කරන්න"
-            >
-              {autoFetching ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-600" />
-              ) : (
-                <ImagePlus className="w-3.5 h-3.5 text-orange-600" />
-              )}
-              <span className="hidden sm:inline">
-                {autoFetchProgress ? `Images ${autoFetchProgress.done}/${autoFetchProgress.total}` : 'Auto Image'}
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] text-neutral-500 whitespace-nowrap tabular-nums">
+                {filteredItems.length} භාණ්ඩ
               </span>
-            </button>
-
-            {/* Switch back to Model 1 (Classic Dark POS) */}
-            <button
-              type="button"
-              id="pos-switch-to-model1-btn"
-              onClick={onSwitchToModel1}
-              className="px-3 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-900 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              title="පෙර POS ආකෘතියට මාරු වන්න (Model 1)"
-            >
-              <LayoutList className="w-3.5 h-3.5" />
-              <span>Model 1</span>
-            </button>
-          </div>
-
-          {/* Category Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin">
-            {categories.map((cat) => {
-              const active = selectedCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-orange-500 text-white'
-                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                  }`}
-                >
-                  {cat === 'All' ? (language === 'si' ? 'සියල්ල' : 'All') : cat}
-                </button>
-              );
-            })}
-            <span className="ml-auto text-[11px] text-neutral-500 whitespace-nowrap shrink-0 pl-2 tabular-nums">
-              {filteredItems.length} භාණ්ඩ
-            </span>
+              <button
+                type="button"
+                id="pos-model2-auto-image-btn"
+                disabled={autoFetching}
+                onClick={() => runAutoImageFetch(true)}
+                className="px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-orange-50 hover:border-orange-400 text-neutral-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-70"
+                title="භාණ්ඩ සඳහා ස්වයංක්‍රීයව පින්තූර එක් කරන්න"
+              >
+                {autoFetching ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-600" />
+                ) : (
+                  <ImagePlus className="w-3.5 h-3.5 text-orange-600" />
+                )}
+                <span className="hidden sm:inline">
+                  {autoFetchProgress ? `Images ${autoFetchProgress.done}/${autoFetchProgress.total}` : 'Auto Image'}
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Status Message */}
@@ -872,7 +900,6 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
                             const eff = getEffectiveItemImage(it);
                             if (eff && !brokenUrls[eff]) {
                               setBrokenUrls((prev) => ({ ...prev, [eff]: true }));
-                              setCachedItemImage(it.id, it.barcode, null);
                             }
                           }}
                           className="w-full h-full object-contain rounded max-h-[88px]"
@@ -1220,15 +1247,22 @@ export const POSBillingModel2: React.FC<POSBillingModel2Props> = ({
         <ProductImagePickerModal
           item={pickerItem}
           onSaveImage={(target, newUrl) => {
-            setCachedItemImage(target.id, target.barcode, newUrl);
-            if (newUrl) {
+            const normalizedUrl = normalizeProductImageUrl(newUrl);
+            const targetPhone = cleanPhoneDigits(target.storePhone) || cleanPhoneDigits(getActiveStorePhone()) || undefined;
+            setItemImageManualLock(target.id, target.barcode, Boolean(normalizedUrl), targetPhone);
+            setCachedItemImage(target.id, target.barcode, normalizedUrl, targetPhone);
+            if (normalizedUrl) {
               setBrokenUrls((prev) => {
                 const next = { ...prev };
-                delete next[newUrl];
+                delete next[normalizedUrl];
                 return next;
               });
             }
-            onUpdateItemImage(target, newUrl);
+            onUpdateItemImage(target, normalizedUrl);
+            void saveItemImagesBatch(
+              [{ id: target.id, barcode: target.barcode, imageUrl: normalizedUrl }],
+              targetPhone
+            );
           }}
           onClose={() => setPickerItem(null)}
         />

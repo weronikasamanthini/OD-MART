@@ -6,8 +6,10 @@ import {
   getEffectiveItemImage,
   getFallbackImageTopic,
   getFallbackProductSvgDataUrl,
+  normalizeProductImageUrl,
   ProductImageCandidate,
   searchProductImagesApi,
+  setItemImageManualLock,
 } from '../utils/productImages';
 import { Search, Upload, Link2, RotateCcw, X, Check, Loader2, Image as ImageIcon } from 'lucide-react';
 
@@ -65,6 +67,7 @@ export const ProductImagePickerModal: React.FC<ProductImagePickerModalProps> = (
     setErrorMsg(null);
     try {
       const dataUrl = await compressUploadedImageFile(file, 260, 0.8);
+      setItemImageManualLock(item.id, item.barcode, true, item.storePhone);
       onSaveImage(item, dataUrl);
       onClose();
     } catch (err: any) {
@@ -76,11 +79,12 @@ export const ProductImagePickerModal: React.FC<ProductImagePickerModalProps> = (
   };
 
   const handleApplyUrl = () => {
-    const clean = urlInput.trim();
-    if (!clean || (!clean.startsWith('http://') && !clean.startsWith('https://') && !clean.startsWith('data:image/'))) {
+    const clean = normalizeProductImageUrl(urlInput);
+    if (!clean) {
       setErrorMsg('කරුණාකර වලංගු image URL එකක් ඇතුළත් කරන්න.');
       return;
     }
+    setItemImageManualLock(item.id, item.barcode, true, item.storePhone);
     onSaveImage(item, clean);
     onClose();
   };
@@ -173,6 +177,7 @@ export const ProductImagePickerModal: React.FC<ProductImagePickerModalProps> = (
                     key={`${cand.url}-${idx}`}
                     type="button"
                     onClick={() => {
+                      setItemImageManualLock(item.id, item.barcode, true, item.storePhone);
                       onSaveImage(item, cand.url);
                       onClose();
                     }}
@@ -235,6 +240,7 @@ export const ProductImagePickerModal: React.FC<ProductImagePickerModalProps> = (
               <button
                 type="button"
                 onClick={() => {
+                  setItemImageManualLock(item.id, item.barcode, false, item.storePhone);
                   onSaveImage(item, null);
                   onClose();
                 }}

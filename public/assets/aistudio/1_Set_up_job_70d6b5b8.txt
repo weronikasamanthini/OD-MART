@@ -1,0 +1,35 @@
+﻿2026-12-28T17:07:03.5968575Z Current runner version: '2.338.2'
+2026-12-28T17:07:03.6244269Z ##[group]Runner Image Provisioner
+2026-12-28T17:07:03.6245544Z Hosted Compute Agent
+2026-12-28T17:07:03.6246031Z Version: 20261207.648
+2026-12-28T17:07:03.6246542Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-28T17:07:03.6247176Z Build Date: 2026-12-07T12:11:09Z
+2026-12-28T17:07:03.6247762Z Worker ID: {bd0b6237-c3dd-47ba-99f9-4600ba116632}
+2026-12-28T17:07:03.6248352Z Region: centralus
+2026-12-28T17:07:03.6248812Z Cloud: Azure
+2026-12-28T17:07:03.6249247Z ##[endgroup]
+2026-12-28T17:07:03.6250546Z ##[group]Operating System
+2026-12-28T17:07:03.6251137Z Microsoft Windows Server 2025
+2026-12-28T17:07:03.6251657Z 10.0.26100
+2026-12-28T17:07:03.6252098Z Datacenter
+2026-12-28T17:07:03.6252524Z ##[endgroup]
+2026-12-28T17:07:03.6252984Z ##[group]Runner Image
+2026-12-28T17:07:03.6253477Z Image: windows-2025-vs2026
+2026-12-28T17:07:03.6253974Z Version: 20261213.340.1
+2026-12-28T17:07:03.6255036Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-28T17:07:03.6257295Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-28T17:07:03.6258236Z ##[endgroup]
+2026-12-28T17:07:03.6259384Z ##[group]GITHUB_TOKEN Permissions
+2026-12-28T17:07:03.6261367Z Contents: read
+2026-12-28T17:07:03.6261888Z Metadata: read
+2026-12-28T17:07:03.6262439Z Packages: read
+2026-12-28T17:07:03.6262934Z ##[endgroup]
+2026-12-28T17:07:03.6264928Z Secret source: Actions
+2026-12-28T17:07:03.6265697Z Cache mode: write
+2026-12-28T17:07:03.6266297Z Prepare workflow directory
+2026-12-28T17:07:03.6549280Z Prepare all required actions
+2026-12-28T17:07:03.6583791Z Getting action download info
+2026-12-28T17:07:04.0037744Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-28T17:07:05.0221467Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-12-28T17:07:05.4940335Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-28T17:07:06.5587071Z Complete job name: Windows PC (.exe) - Electron

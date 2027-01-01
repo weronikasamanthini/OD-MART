@@ -20,6 +20,8 @@ import {
   MessageSquare,
   Loader2,
   Download,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { OnlineOrder, OnlineOrderStatus, Item, Bill, StoreSettings, CartItem, PaymentMethod } from '../types';
 import { ThermalReceipt } from './ThermalReceipt';
@@ -43,6 +45,8 @@ import {
 import { getDeviceId, getSessionInstanceId } from '../utils/deviceHelper';
 import {
   fetchStoreOnlineOrders,
+  isOrderHandledLocally,
+  markOrderHandledLocally,
   updateOnlineOrderStatusOnServer,
   saveBillInstantly,
   toggleStoreOnlineStoreOnServer,
@@ -105,6 +109,14 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
     bill: Bill;
     phone: string;
   } | null>(null);
+  const [cancelShareOrder, setCancelShareOrder] = useState<{
+    order: OnlineOrder;
+    phone: string;
+    reason: string;
+    message: string;
+    edited: boolean;
+  } | null>(null);
+  const [cancelCopied, setCancelCopied] = useState(false);
   const [sharingOrderId, setSharingOrderId] = useState<string | null>(null);
 
   const optimisticOrdersRef = useRef<Map<string, OnlineOrder>>(new Map());
@@ -176,7 +188,45 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
     window.addEventListener('sahanya_new_online_order_arrived', syncHandler);
     window.addEventListener('sahanya_store_phone_changed', syncHandler);
     window.addEventListener('storage', syncHandler);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel('sahanya_online_orders_bc');
+        bc.onmessage = (ev) => {
+          const msg = ev?.data;
+          if (!msg || !msg.type) return;
+          if (msg.phone && getEffectiveStorePhone(msg.phone) !== getEffectiveStorePhone(storePhone)) {
+            return;
+          }
+          if (msg.type === 'order_updated' && msg.order && msg.order.id) {
+            if (msg.order.status && msg.order.status !== 'pending') {
+              markOrderHandledLocally(msg.order.id);
+            }
+            setOrders((prev) => {
+              const exists = prev.some((o) => o.id === msg.order.id);
+              const next = exists
+                ? prev.map((o) =>
+                    o.id === msg.order.id && getLocalStatusRank(msg.order.status) >= getLocalStatusRank(o.status)
+                      ? { ...o, ...msg.order }
+                      : o
+                  )
+                : [msg.order, ...prev];
+              return applyOptimisticOverlay(next);
+            });
+          } else if (msg.type === 'orders_placed') {
+            setOrders(applyOptimisticOverlay(loadOnlineOrders(storePhone)));
+          }
+        };
+      } catch {}
+    }
+
     return () => {
+      if (bc) {
+        try {
+          bc.close();
+        } catch {}
+      }
       window.removeEventListener('sahanya_online_orders_updated', syncHandler);
       window.removeEventListener('sahanya_data_synced', syncHandler);
       window.removeEventListener('sahanya_new_online_order_arrived', syncHandler);
@@ -399,6 +449,9 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
     updatedOrder: OnlineOrder,
     afterPaintPersist?: () => void
   ) => {
+    if (updatedOrder.status !== 'pending') {
+      markOrderHandledLocally(updatedOrder.id);
+    }
     optimisticOrdersRef.current.set(updatedOrder.id, updatedOrder);
     setOrders((prev) => {
       const exists = prev.some((o) => o.id === updatedOrder.id);
@@ -427,6 +480,9 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
   const finalizeServerOrderSync = (orderId: string, serverOrder: OnlineOrder | null) => {
     const curOpt = optimisticOrdersRef.current.get(orderId);
     if (serverOrder && (!curOpt || getLocalStatusRank(serverOrder.status) >= getLocalStatusRank(curOpt.status))) {
+      if (serverOrder.status !== 'pending') {
+        markOrderHandledLocally(serverOrder.id);
+      }
       optimisticOrdersRef.current.delete(orderId);
       setOrders((prev) =>
         applyOptimisticOverlay(
@@ -437,9 +493,8 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
       );
       broadcastInstantOrderUpdate(serverOrder);
       scheduleParentRefresh();
-    } else if (!serverOrder && curOpt) {
-      optimisticOrdersRef.current.delete(orderId);
     }
+    // If serverOrder is null (transient network error), keep optimistic status intact; syncService queues it for automatic retry.
   };
 
   const handlePrintOrderBill = (order: OnlineOrder) => {
@@ -520,11 +575,98 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
       });
       showTimedFeedback(`✓ ${order.orderNumber} ඇණවුම තහවුරු කර ආයතනයේ තොගයෙන් අඩු කෙරිණි!`);
     } else if (nextStatus === 'cancelled') {
+      openCancelApologyModal(optimisticOrder);
       showTimedFeedback(
         order.stockDeducted
           ? `✓ ${order.orderNumber} ඇණවුම අවලංගු කර තොගය නැවත එක් කෙරිණි.`
           : `✓ ${order.orderNumber} ඇණවුම අවලංගු කරන ලදී.`
       );
+    }
+  };
+
+  const formatWhatsAppPhone = (rawPhone: string): string => {
+    const digits = String(rawPhone || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('94') && digits.length >= 11) return digits;
+    if (digits.startsWith('0') && digits.length === 10) return `94${digits.slice(1)}`;
+    if (digits.length === 9 && digits.startsWith('7')) return `94${digits}`;
+    return digits;
+  };
+
+  const buildCancelApologyMessage = (order: OnlineOrder, reasonText = ''): string => {
+    const isSi = billLang === 'si';
+    const storeDisplayName = isSi
+      ? storeSettings.storeNameSinhala || storeSettings.storeName || 'OD MART'
+      : storeSettings.storeName || storeSettings.storeNameSinhala || 'OD MART';
+    const contactPhone = storeSettings.displayPhone || storeSettings.phone || storePhone;
+    const customerLabel = String(order.customerName || '').trim();
+    const reasonClean = reasonText.trim();
+    if (isSi) {
+      return [
+        customerLabel ? `හිතවත් ${customerLabel},` : 'හිතවත් පාරිභෝගිකයාණෙනි,',
+        'කනගාටුයි! ඔබගේ Online ඇණවුම අවලංගු කිරීමට සිදුවීම පිළිබඳව අපගේ බලවත් කනගාටුව ප්‍රකාශ කරමු. 🙏',
+        '',
+        `වෙළඳසැල: ${storeDisplayName}`,
+        `ඇණවුම් අංකය: ${order.orderNumber}`,
+        `මුළු මුදල: රු. ${formatLKR(order.totalAmount)}`,
+        ...(reasonClean ? [`හේතුව: ${reasonClean}`] : []),
+        '',
+        'ඇති වූ අපහසුතාවයට අපි සමාව අයදිමු. නැවතත් අප සමඟ ගනුදෙනු කරනු ඇතැයි බලාපොරොත්තු වෙමු!',
+        contactPhone ? `විමසීම්: ${contactPhone}` : '',
+      ]
+        .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+        .join('\n')
+        .trim();
+    }
+    return [
+      customerLabel ? `Dear ${customerLabel},` : 'Dear Customer,',
+      'We sincerely apologize that your online order had to be cancelled. 🙏',
+      '',
+      `Store: ${storeDisplayName}`,
+      `Order No: ${order.orderNumber}`,
+      `Total Amount: Rs. ${formatLKR(order.totalAmount)}`,
+      ...(reasonClean ? [`Reason: ${reasonClean}`] : []),
+      '',
+      'We are sorry for any inconvenience caused and hope to serve you again soon!',
+      contactPhone ? `Contact: ${contactPhone}` : '',
+    ]
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+      .join('\n')
+      .trim();
+  };
+
+  const openCancelApologyModal = (order: OnlineOrder) => {
+    setCancelCopied(false);
+    setCancelShareOrder({
+      order,
+      phone: order.customerPhone || '',
+      reason: '',
+      message: buildCancelApologyMessage(order, ''),
+      edited: false,
+    });
+  };
+
+  const handleSendCancelApologySms = (phone: string, message: string) => {
+    const cleanedPhone = phone.trim().replace(/[^\d+]/g, '');
+    const encoded = encodeURIComponent(message);
+    const smsUri = cleanedPhone ? `sms:${cleanedPhone}?body=${encoded}` : `sms:?body=${encoded}`;
+    triggerSmsUri(smsUri);
+    showTimedFeedback(
+      cleanedPhone
+        ? `✓ ${cleanedPhone} වෙත කනගාටුව ප්‍රකාශ කරන SMS පණිවිඩය විවෘත කළා.`
+        : '✓ කනගාටුව ප්‍රකාශ කරන SMS පණිවිඩය විවෘත කළා.',
+      3500
+    );
+  };
+
+  const handleCopyCancelMessage = async (message: string) => {
+    try {
+      await navigator.clipboard.writeText(message);
+      setCancelCopied(true);
+      showTimedFeedback('✓ කනගාටුව ප්‍රකාශ කරන පණිවිඩය Copy කළා!');
+      setTimeout(() => setCancelCopied(false), 2000);
+    } catch {
+      showTimedFeedback('⚠️ Copy කිරීමට නොහැකි විය.');
     }
   };
 
@@ -766,9 +908,13 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
     }
   };
 
-  // Hide orders confirmed/handled from ANY OTHER device or tab/session immediately
+  // Hide orders confirmed/handled from ANY OTHER device or tab/session immediately,
+  // and never display a previously accepted/rejected order back as pending.
   const visibleOrders = orders.filter((o) => {
     if (!o) return false;
+    if (o.status === 'pending' && isOrderHandledLocally(o.id)) {
+      return false;
+    }
     if (o.status !== 'pending') {
       if (o.confirmedByDeviceId && o.confirmedByDeviceId !== currentDeviceId) {
         return false;
@@ -780,9 +926,13 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
     return true;
   });
 
-  const pendingCount = visibleOrders.filter((o) => o.status === 'pending').length;
+  const pendingCount = visibleOrders.filter((o) => o.status === 'pending' && !isOrderHandledLocally(o.id)).length;
   const filteredOrders =
-    statusFilter === 'all' ? visibleOrders : visibleOrders.filter((o) => o.status === statusFilter);
+    statusFilter === 'all'
+      ? visibleOrders
+      : statusFilter === 'pending'
+      ? visibleOrders.filter((o) => o.status === 'pending' && !isOrderHandledLocally(o.id))
+      : visibleOrders.filter((o) => o.status === statusFilter);
 
   const getStatusLabel = (st: OnlineOrderStatus) => {
     switch (st) {
@@ -889,7 +1039,7 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
           {(
             [
               { id: 'all', label: `සියල්ල (${visibleOrders.length})` },
-              { id: 'pending', label: `නව ඇණවුම් (${visibleOrders.filter((o) => o.status === 'pending').length})` },
+              { id: 'pending', label: `නව ඇණවුම් (${pendingCount})` },
               { id: 'confirmed', label: `තහවුරු කළ (${visibleOrders.filter((o) => o.status === 'confirmed').length})` },
               { id: 'completed', label: `සම්පූර්ණ කළ (${visibleOrders.filter((o) => o.status === 'completed').length})` },
               { id: 'cancelled', label: `අවලංගු (${visibleOrders.filter((o) => o.status === 'cancelled').length})` },
@@ -1178,6 +1328,35 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
                       <span>අවලංගු කරන්න</span>
                     </button>
                   )}
+
+                  {order.status === 'cancelled' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openCancelApologyModal(order)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-transform"
+                        title="අවලංගු කළ ඇණවුම සඳහා WhatsApp කනගාටුවේ පණිවිඩයක් යවන්න"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>WhatsApp (කනගාටුව)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSendCancelApologySms(
+                            order.customerPhone || '',
+                            buildCancelApologyMessage(order, '')
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-transform"
+                        title="අවලංගු කළ ඇණවුම සඳහා SMS කනගාටුවේ පණිවිඩයක් යවන්න"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>SMS (කනගාටුව)</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             ))
@@ -1343,6 +1522,216 @@ export const StoreOnlineOrdersModal: React.FC<StoreOnlineOrdersModalProps> = ({
           </div>
         </div>
       )}
+
+      {/* Post-cancellation prompt to send apology message via WhatsApp or SMS */}
+      {cancelShareOrder && (() => {
+        const waPhone = formatWhatsAppPhone(cancelShareOrder.phone);
+        const waHref = waPhone
+          ? `https://wa.me/${waPhone}?text=${encodeURIComponent(cancelShareOrder.message)}`
+          : `https://wa.me/?text=${encodeURIComponent(cancelShareOrder.message)}`;
+        const quickReasons = billLang === 'si'
+          ? ['තොගය අවසන් වී ඇත', 'බෙදාහැරීමට නොහැක', 'ඔබගේ ඉල්ලීම පරිදි']
+          : ['Item out of stock', 'Unable to deliver', 'Customer request'];
+
+        return (
+          <div
+            id="online-order-cancel-share-modal"
+            className="fixed inset-0 z-[95] bg-black/85 flex items-center justify-center p-4"
+            onClick={() => setCancelShareOrder(null)}
+          >
+            <div
+              className="w-full max-w-md bg-slate-900 border border-rose-500/50 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 bg-rose-950/60 border-b border-rose-500/30 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-300 flex items-center justify-center shrink-0">
+                    <XCircle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-white">ඇණවුම අවලංගු කළා</h4>
+                    <p className="text-xs text-rose-200/90">
+                      කනගාටුව ප්‍රකාශ කර SMS / WhatsApp පණිවිඩයක් යවන්න
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCancelShareOrder(null)}
+                  className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                  title="වසන්න"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">ඇණවුම් අංකය:</span>
+                    <span className="font-mono font-bold text-rose-300">
+                      {cancelShareOrder.order.orderNumber}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">පාරිභෝගිකයා:</span>
+                    <span className="font-semibold text-white">
+                      {cancelShareOrder.order.customerName}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-800">
+                    <span className="text-slate-400">මුළු මුදල:</span>
+                    <span className="font-mono font-bold text-sm text-white tabular-nums">
+                      Rs. {formatLKR(cancelShareOrder.order.totalAmount)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="cancel-share-phone-input"
+                    className="text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-rose-400" />
+                    <span>පාරිභෝගික දුරකථන අංකය</span>
+                  </label>
+                  <input
+                    id="cancel-share-phone-input"
+                    type="tel"
+                    value={cancelShareOrder.phone}
+                    onChange={(e) =>
+                      setCancelShareOrder((prev) =>
+                        prev ? { ...prev, phone: e.target.value } : null
+                      )
+                    }
+                    placeholder="077XXXXXXX"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-rose-500 focus:outline-none text-sm font-mono text-white"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-300">
+                    හේතුව (විකල්ප):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {quickReasons.map((r) => {
+                      const active = cancelShareOrder.reason === r;
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() =>
+                            setCancelShareOrder((prev) => {
+                              if (!prev) return null;
+                              const nextReason = prev.reason === r ? '' : r;
+                              return {
+                                ...prev,
+                                reason: nextReason,
+                                message: buildCancelApologyMessage(prev.order, nextReason),
+                                edited: false,
+                              };
+                            })
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-rose-600 border-rose-400 text-white'
+                              : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-rose-400/60'
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="cancel-share-message-input"
+                    className="text-xs font-semibold text-slate-300 flex items-center justify-between"
+                  >
+                    <span>පණිවිඩය</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyCancelMessage(cancelShareOrder.message)}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {cancelCopied ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-400" />
+                          <span className="text-emerald-400">Copy කළා</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </label>
+                  <textarea
+                    id="cancel-share-message-input"
+                    rows={5}
+                    value={cancelShareOrder.message}
+                    onChange={(e) =>
+                      setCancelShareOrder((prev) =>
+                        prev ? { ...prev, message: e.target.value, edited: true } : null
+                      )
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:border-rose-500 focus:outline-none text-xs text-slate-100 leading-relaxed resize-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <a
+                    id="cancel-share-whatsapp-btn"
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      showTimedFeedback(
+                        waPhone
+                          ? `✓ ${cancelShareOrder.phone} වෙත WhatsApp පණිවිඩය විවෘත කළා.`
+                          : '✓ WhatsApp පණිවිඩය විවෘත කළා.',
+                        3500
+                      )
+                    }
+                    className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    <span>WhatsApp යවන්න</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    id="cancel-share-sms-btn"
+                    onClick={() =>
+                      handleSendCancelApologySms(
+                        cancelShareOrder.phone,
+                        cancelShareOrder.message
+                      )
+                    }
+                    className="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-95 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    <span>SMS යවන්න</span>
+                  </button>
+                </div>
+
+                <div className="flex justify-end pt-2 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setCancelShareOrder(null)}
+                    className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+                  >
+                    පසුව
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Thermal Receipt Print Modal for Received Online Order */}
       {printingReceipt && (

@@ -2,7 +2,7 @@
 // Version-stamped and network-aware caching engine
 
 const APP_VERSION = '__APP_VERSION__';
-const EFFECTIVE_VERSION = APP_VERSION === '__APP_VERSION__' ? '2.9.22' : APP_VERSION;
+const EFFECTIVE_VERSION = APP_VERSION === '__APP_VERSION__' ? '2.9.23' : APP_VERSION;
 const CACHE_NAME = `sahanya-pos-v${EFFECTIVE_VERSION}`;
 
 // Static shell assets precached for offline capability

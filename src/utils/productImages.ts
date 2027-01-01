@@ -9,9 +9,11 @@ export interface ProductImageCandidate {
 
 const IMAGE_CACHE_KEY_BASE = 'pos_item_image_cache_v2';
 const AUTO_FETCH_TRIED_KEY_BASE = 'pos_item_image_tried_v3';
+const MANUAL_IMAGE_LOCK_KEY_BASE = 'pos_item_image_manual_v1';
 
 const memoryCacheByPhone = new Map<string, Record<string, string>>();
 const memoryTriedByPhone = new Map<string, Record<string, number>>();
+const memoryManualLocksByPhone = new Map<string, Record<string, boolean>>();
 
 function resolveImageStorePhone(storePhone?: string | null): string {
   return getEffectiveStorePhone(storePhone);
@@ -23,6 +25,10 @@ function getCacheStorageKey(storePhone?: string | null): string {
 
 function getTriedStorageKey(storePhone?: string | null): string {
   return `${AUTO_FETCH_TRIED_KEY_BASE}_p_${resolveImageStorePhone(storePhone)}`;
+}
+
+function getManualLockStorageKey(storePhone?: string | null): string {
+  return `${MANUAL_IMAGE_LOCK_KEY_BASE}_p_${resolveImageStorePhone(storePhone)}`;
 }
 
 function loadImageCache(storePhone?: string | null): Record<string, string> {
@@ -51,12 +57,99 @@ function saveImageCache(cache: Record<string, string>, storePhone?: string | nul
   }
 }
 
+export function normalizeProductImageUrl(raw?: string | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('sahanya_logo')) return null;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (/^(https?:\/\/|data:image\/)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) return trimmed;
+  return null;
+}
+
 export function getCachedItemImage(itemId?: string, barcode?: string, storePhone?: string | null): string | null {
   const cache = loadImageCache(storePhone);
-  if (itemId && cache[itemId]) return cache[itemId];
+  if (itemId && cache[itemId]) {
+    const n = normalizeProductImageUrl(cache[itemId]);
+    if (n) return n;
+  }
   const bc = String(barcode || '').trim().toLowerCase();
-  if (bc && cache[`bc:${bc}`]) return cache[`bc:${bc}`];
+  if (bc && cache[`bc:${bc}`]) {
+    const n = normalizeProductImageUrl(cache[`bc:${bc}`]);
+    if (n) return n;
+  }
   return null;
+}
+
+function readRawCacheObject(storageKey: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function listAllImageCacheStorageKeys(): string[] {
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(IMAGE_CACHE_KEY_BASE)) {
+        keys.push(k);
+      }
+    }
+    if (localStorage.getItem('pos_item_image_cache_v1')) {
+      keys.push('pos_item_image_cache_v1');
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return keys;
+}
+
+export function getCachedItemImageAcrossPartitions(
+  itemId?: string,
+  barcode?: string,
+  preferredPhone?: string | null
+): string | null {
+  const exact = getCachedItemImage(itemId, barcode, preferredPhone);
+  if (exact) return exact;
+
+  const active = getCachedItemImage(itemId, barcode, undefined);
+  if (active) return active;
+
+  const bcKey = String(barcode || '').trim().toLowerCase();
+  const bcCacheKey = bcKey && bcKey.length >= 4 ? `bc:${bcKey}` : '';
+  const allKeys = listAllImageCacheStorageKeys();
+  for (const k of allKeys) {
+    const obj = readRawCacheObject(k);
+    if (itemId && obj[itemId]) {
+      const n = normalizeProductImageUrl(obj[itemId]);
+      if (n) return n;
+    }
+    if (bcCacheKey && obj[bcCacheKey]) {
+      const n = normalizeProductImageUrl(obj[bcCacheKey]);
+      if (n) return n;
+    }
+  }
+  return null;
+}
+
+export function collectAllLocalCachedImages(): Record<string, string> {
+  const merged: Record<string, string> = {};
+  const allKeys = listAllImageCacheStorageKeys();
+  for (const k of allKeys) {
+    const obj = readRawCacheObject(k);
+    for (const [entryKey, rawVal] of Object.entries(obj)) {
+      if (merged[entryKey]) continue;
+      const n = normalizeProductImageUrl(rawVal);
+      if (n) merged[entryKey] = n;
+    }
+  }
+  return merged;
 }
 
 export function setCachedItemImage(
@@ -67,14 +160,105 @@ export function setCachedItemImage(
 ): void {
   const cache = { ...loadImageCache(storePhone) };
   const bc = String(barcode || '').trim().toLowerCase();
-  if (url) {
-    if (itemId) cache[itemId] = url;
-    if (bc) cache[`bc:${bc}`] = url;
+  const normalized = normalizeProductImageUrl(url);
+  if (normalized) {
+    if (itemId) cache[itemId] = normalized;
+    if (bc) cache[`bc:${bc}`] = normalized;
   } else {
     if (itemId) delete cache[itemId];
     if (bc) delete cache[`bc:${bc}`];
   }
   saveImageCache(cache, storePhone);
+}
+
+function loadManualLocks(storePhone?: string | null): Record<string, boolean> {
+  const phone = resolveImageStorePhone(storePhone);
+  const existing = memoryManualLocksByPhone.get(phone);
+  if (existing) return existing;
+  try {
+    const raw = localStorage.getItem(getManualLockStorageKey(phone));
+    const parsed = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    memoryManualLocksByPhone.set(phone, parsed);
+    return parsed;
+  } catch {
+    const empty: Record<string, boolean> = {};
+    memoryManualLocksByPhone.set(phone, empty);
+    return empty;
+  }
+}
+
+function saveManualLocks(locks: Record<string, boolean>, storePhone?: string | null): void {
+  const phone = resolveImageStorePhone(storePhone);
+  memoryManualLocksByPhone.set(phone, locks);
+  try {
+    localStorage.setItem(getManualLockStorageKey(phone), JSON.stringify(locks));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function setItemImageManualLock(
+  itemId: string | undefined,
+  barcode: string | undefined,
+  locked: boolean,
+  storePhone?: string | null
+): void {
+  const cleanId = String(itemId || '').trim();
+  if (cleanId === 'new-online-prod') return;
+  const bc = String(barcode || '').trim().toLowerCase();
+  const bcKey = bc.length >= 4 ? `bc:${bc}` : '';
+
+  const applyToPartition = (phone?: string | null) => {
+    const locks = { ...loadManualLocks(phone) };
+    if (locked) {
+      if (cleanId) locks[cleanId] = true;
+      if (bcKey) locks[bcKey] = true;
+    } else {
+      if (cleanId) delete locks[cleanId];
+      if (bcKey) delete locks[bcKey];
+    }
+    saveManualLocks(locks, phone);
+  };
+
+  applyToPartition(storePhone);
+  if (!locked && storePhone) {
+    // Clear active partition lock as well when user resets to Auto Icon
+    applyToPartition(undefined);
+  }
+}
+
+export function isItemImageManualLocked(
+  itemId?: string,
+  barcode?: string,
+  preferredPhone?: string | null
+): boolean {
+  const cleanId = String(itemId || '').trim();
+  if (cleanId === 'new-online-prod') return false;
+  const bc = String(barcode || '').trim().toLowerCase();
+  const bcKey = bc.length >= 4 ? `bc:${bc}` : '';
+  if (!cleanId && !bcKey) return false;
+
+  const checkObj = (obj: Record<string, boolean>) =>
+    Boolean((cleanId && obj[cleanId]) || (bcKey && obj[bcKey]));
+
+  if (checkObj(loadManualLocks(preferredPhone))) return true;
+  if (checkObj(loadManualLocks(undefined))) return true;
+
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(MANUAL_IMAGE_LOCK_KEY_BASE)) continue;
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Record<string, boolean>;
+      if (parsed && typeof parsed === 'object' && checkObj(parsed)) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return false;
 }
 
 function loadTriedMap(storePhone?: string | null): Record<string, number> {
@@ -117,10 +301,9 @@ export function wasAutoImageTriedRecently(
 
 export function getEffectiveItemImage(item?: Partial<Item> | null, storePhone?: string | null): string | null {
   if (!item) return null;
-  if (typeof item.imageUrl === 'string' && item.imageUrl.trim()) {
-    return item.imageUrl.trim();
-  }
-  return getCachedItemImage(item.id, item.barcode, storePhone || item.storePhone);
+  const direct = normalizeProductImageUrl(item.imageUrl);
+  if (direct) return direct;
+  return getCachedItemImageAcrossPartitions(item.id, item.barcode, storePhone || item.storePhone);
 }
 
 const SINHALA_PRODUCT_KEYWORDS: Array<[RegExp, string, string]> = [

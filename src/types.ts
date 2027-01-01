@@ -543,5 +543,6 @@ export interface OnlineCatalogProduct {
   stockQuantity: number;
   actualStockQuantity?: number;
   reservedPendingQuantity?: number;
+  imageUrl?: string;
 }
 
